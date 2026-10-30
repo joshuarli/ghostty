@@ -5003,7 +5003,7 @@ pub fn finalize(self: *Config) !void {
 
     // Apprt-specific defaults
     switch (build_config.app_runtime) {
-        .none => {},
+        .none, .wayland => {},
         .gtk => {
             switch (self.@"gtk-single-instance") {
                 .true, .false => {},
