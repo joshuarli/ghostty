@@ -123,4 +123,3 @@ Milestones: M1 after W4 (narrow suites + `zig build test-lib-vt`); M2 after W6+Q
 ## Later
 
 - Laputa: benchmark the software profile against its own baseline before further optimization. No ticket recorded.
-- Fix musl release binaries that require an unshipped `librust_fontconfig` library: GHO-1 in [TODO](../TODO.md).
