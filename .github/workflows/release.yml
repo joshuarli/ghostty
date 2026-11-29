@@ -215,6 +215,7 @@ jobs:
           name: ghostty-custom-x86_64-linux-musl
 
       - name: Run packaged binary
+        shell: sh
         run: dist/linux/smoke-release.sh "${{ env.LINUX_ARTIFACT_X64 }}"
 
   release:
