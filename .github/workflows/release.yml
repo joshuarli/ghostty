@@ -103,40 +103,12 @@ jobs:
           apk add --no-cache bash git xz file binutils clang cmake ninja make pkgconfig tar zstd \
             wayland-dev libxkbcommon-dev mesa-egl mesa-dev libseat-dev ncurses freetype-dev harfbuzz-dev cargo curl
 
-      - name: Build rust-fontconfig
-        run: dist/linux/build-rust-fontconfig.sh
-
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           cache-key: laputa-x86_64-linux-musl
 
-      - name: Verify Zig in container PATH
-        run: zig version
-
-      - name: Build Laputa Wayland binary
-        run: |
-          zig build -Dapp-runtime=wayland -Doptimize=ReleaseFast -Dstrip=true \
-            -Demit-themes=false -Di18n=false -Dcpu=baseline -Dfont-backend=rust_fontconfig_freetype \
-            -fsys=freetype -fsys=harfbuzz -fsys=libpng -fsys=zlib
-
-      - name: Verify musl shared-font binary
-        run: |
-          file zig-out/bin/ghostty | tee file.txt
-          grep -q "ELF 64-bit LSB.*x86-64" file.txt
-          grep -q "musl" file.txt || readelf -l zig-out/bin/ghostty | grep -q "ld-musl-x86_64"
-          readelf -d zig-out/bin/ghostty | tee dyn.txt
-          test "$(grep -c NEEDED dyn.txt)" -le 8
-          for soname in libfreetype.so.6 libharfbuzz.so.0 librust_fontconfig.so.5.0.2; do
-            awk -v lib="$soname" 'index($0, "[" lib "]") && /NEEDED/ { found=1 } END { exit !found }' dyn.txt
-          done
-          ! grep -q "libfontconfig.so.1" dyn.txt
-          test -z "$(awk '/\(RPATH\)|\(RUNPATH\)/ { print }' dyn.txt)"
-          ! grep NEEDED dyn.txt | grep -Ei "gtk|adwaita|glib|X11|libGL\.|libc\.so\.6"
-          ./zig-out/bin/ghostty --version | grep -q "wayland"
-          ./zig-out/bin/ghostty +show-config > /dev/null
-
-      - name: Package binary
-        run: tar cJf "${{ env.LINUX_ARTIFACT_X64 }}" -C zig-out/bin ghostty
+      - name: Build and verify Laputa Wayland binary
+        run: dist/linux/build-release.sh x86-64 "${{ env.LINUX_ARTIFACT_X64 }}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -207,45 +179,25 @@ jobs:
           persist-credentials: false
 
       # JS actions cannot run inside Alpine containers on ARM runners, so the
-      # musl build runs in Alpine via docker CLI from the Ubuntu host. This
-      # keeps the same shared-font musl configuration as x86_64.
-      - name: Build Laputa Wayland binary in Alpine
+      # musl build runs in Alpine via docker CLI from the Ubuntu host.
+      - name: Build and verify Laputa Wayland binary in Alpine
         run: |
           docker run --rm --platform linux/arm64 \
             -v "${{ github.workspace }}:/work" -w /work \
-            -e LINUX_ARTIFACT_ARM64 \
             alpine:edge sh -c '
-              set -ex
+              set -eu
               apk add --no-cache bash git xz file binutils clang cmake ninja make pkgconfig tar zstd curl \
-                wayland-dev libxkbcommon-dev mesa-egl mesa-dev libseat-dev ncurses freetype-dev harfbuzz-dev cargo curl
-              dist/linux/build-rust-fontconfig.sh
+                wayland-dev libxkbcommon-dev mesa-egl mesa-dev libseat-dev ncurses freetype-dev harfbuzz-dev cargo
               curl -fsSL -o /tmp/zig.tar.xz https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz
               echo "a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795  /tmp/zig.tar.xz" | sha256sum -c -
               mkdir -p /opt && tar -xf /tmp/zig.tar.xz -C /opt
-              export PATH=/opt/zig-aarch64-linux-0.17.1:$PATH
-              zig version
-              zig build -Dapp-runtime=wayland -Doptimize=ReleaseFast -Dstrip=true \
-                -Demit-themes=false -Di18n=false -Dcpu=baseline -Dfont-backend=rust_fontconfig_freetype \
-                -fsys=freetype -fsys=harfbuzz -fsys=libpng -fsys=zlib > /tmp/build.log 2>&1
-              tail -50 /tmp/build.log
-              file zig-out/bin/ghostty | tee file.txt
-              grep -q "ELF 64-bit LSB.*aarch64" file.txt
-              grep -q "musl" file.txt || readelf -l zig-out/bin/ghostty | grep -q "ld-musl-aarch64"
-              readelf -d zig-out/bin/ghostty | tee dyn.txt
-              test "$(grep -c NEEDED dyn.txt)" -le 8
-              for soname in libfreetype.so.6 libharfbuzz.so.0 librust_fontconfig.so.5.0.2; do
-                awk -v lib="$soname" '"'"'index($0, "[" lib "]") && /NEEDED/ { found=1 } END { exit !found }'"'"' dyn.txt
-              done
-              ! grep -q "libfontconfig.so.1" dyn.txt
-              test -z "$(awk '"'"'/\(RPATH\)|\(RUNPATH\)/ { print }'"'"' dyn.txt)"
-              ! grep NEEDED dyn.txt | grep -Ei "gtk|adwaita|glib|X11|libGL\.|libc\.so\.6"
-              # Baseline CPU only: a native-CPU build (e.g. SVE2 on Neoverse
-              # N2 runners) dies with SIGILL on CPUs without those features.
-              ! readelf -A zig-out/bin/ghostty | grep -qi sve
-              ./zig-out/bin/ghostty --version | grep -q "wayland"
-              ./zig-out/bin/ghostty +show-config > /dev/null
-              tar cJf "$LINUX_ARTIFACT_ARM64" -C zig-out/bin ghostty
-            '
+              PATH=/opt/zig-aarch64-linux-0.17.1:$PATH dist/linux/build-release.sh aarch64 "$0"
+            ' "$LINUX_ARTIFACT_ARM64"
+        env:
+          LINUX_ARTIFACT_ARM64: ${{ env.LINUX_ARTIFACT_ARM64 }}
+
+      - name: Run packaged binary on clean Alpine
+        run: docker run --rm --platform linux/arm64 -v "$PWD:/work" -w /work alpine:edge dist/linux/smoke-release.sh "$LINUX_ARTIFACT_ARM64"
         env:
           LINUX_ARTIFACT_ARM64: ${{ env.LINUX_ARTIFACT_ARM64 }}
 
@@ -254,9 +206,29 @@ jobs:
           name: ghostty-custom-aarch64-linux-musl
           path: ${{ env.LINUX_ARTIFACT_ARM64 }}
 
+  linux-x64-smoke:
+    needs: linux-x64
+    name: Run Linux x86_64 binary on clean Alpine
+    runs-on: ubuntu-26.04
+    container: alpine:edge
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ghostty-custom-x86_64-linux-musl
+
+      - name: Run packaged binary
+        run: dist/linux/smoke-release.sh "${{ env.LINUX_ARTIFACT_X64 }}"
+
   release:
     name: Create pre-release
-    needs: [preflight, build, linux-x64, linux-x64-software, linux-arm64]
+    needs: [preflight, build, linux-x64, linux-x64-smoke, linux-x64-software, linux-arm64]
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 5
     permissions:
