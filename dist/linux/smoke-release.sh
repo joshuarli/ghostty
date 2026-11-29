@@ -14,7 +14,8 @@ dir=$(mktemp -d)
 tar -xJf "$artifact" -C "$dir"
 bin=$dir/ghostty
 
-"$bin" --version | grep -q wayland
+version=$("$bin" --version)
+case $version in *wayland*) ;; *) echo "not a Wayland build: $version" >&2; exit 1 ;; esac
 "$bin" +show-config >/dev/null
 
 # ghostty exposes its terminfo only through +ssh, which compiles it into

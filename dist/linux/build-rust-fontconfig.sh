@@ -25,7 +25,8 @@ printf '\n[workspace]\n' >>"$tree/Cargo.toml"
         --config 'profile.release.codegen-units=1' \
         --config 'profile.release.panic="abort"' \
         -- --print native-static-libs
-) 2>&1 | tee "$WORK/build.log"
+) >"$WORK/build.log" 2>&1 || { cat "$WORK/build.log"; exit 1; }
+cat "$WORK/build.log"
 
 # Link the unwinder statically, as the previous shared build did with -static-libgcc.
 native=$(sed -n 's/.*native-static-libs: //p' "$WORK/build.log")

@@ -99,9 +99,7 @@ jobs:
 
       - name: Install toolchain and dependencies
         shell: sh
-        run: |
-          apk add --no-cache bash git xz file binutils clang cmake ninja make pkgconfig tar zstd \
-            wayland-dev libxkbcommon-dev mesa-egl mesa-dev libseat-dev ncurses freetype-dev harfbuzz-dev cargo curl
+        run: dist/linux/install-build-deps.sh
 
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
@@ -181,18 +179,7 @@ jobs:
       # JS actions cannot run inside Alpine containers on ARM runners, so the
       # musl build runs in Alpine via docker CLI from the Ubuntu host.
       - name: Build and verify Laputa Wayland binary in Alpine
-        run: |
-          docker run --rm --platform linux/arm64 \
-            -v "${{ github.workspace }}:/work" -w /work \
-            alpine:edge sh -c '
-              set -eu
-              apk add --no-cache bash git xz file binutils clang cmake ninja make pkgconfig tar zstd curl \
-                wayland-dev libxkbcommon-dev mesa-egl mesa-dev libseat-dev ncurses freetype-dev harfbuzz-dev cargo
-              curl -fsSL -o /tmp/zig.tar.xz https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz
-              echo "a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795  /tmp/zig.tar.xz" | sha256sum -c -
-              mkdir -p /opt && tar -xf /tmp/zig.tar.xz -C /opt
-              PATH=/opt/zig-aarch64-linux-0.17.1:$PATH dist/linux/build-release.sh aarch64 "$0"
-            ' "$LINUX_ARTIFACT_ARM64"
+        run: docker run --rm --platform linux/arm64 -v "$PWD:/work" -w /work alpine:edge dist/linux/build-release-arm64.sh "$LINUX_ARTIFACT_ARM64"
         env:
           LINUX_ARTIFACT_ARM64: ${{ env.LINUX_ARTIFACT_ARM64 }}
 
