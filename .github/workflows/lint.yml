@@ -41,8 +41,9 @@ jobs:
           path: |
             ~/.cache/zig
             .zig-cache
-          key: zig-${{ env.ZIG_VERSION }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build.zig.zon') }}
+          key: zig-${{ github.job }}-${{ env.ZIG_VERSION }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build.zig.zon') }}-${{ github.sha }}
           restore-keys: |
-            zig-${{ env.ZIG_VERSION }}-${{ runner.os }}-${{ runner.arch }}-
+            zig-${{ github.job }}-${{ env.ZIG_VERSION }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build.zig.zon') }}-
+            zig-${{ github.job }}-${{ env.ZIG_VERSION }}-${{ runner.os }}-${{ runner.arch }}-
       - name: lint
         run: make lint
