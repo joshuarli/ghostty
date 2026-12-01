@@ -54,6 +54,9 @@ contribute to Ghostty through pull requests, please check out our
 to get involved with Ghostty's development as well should also read the
 ["Developing Ghostty"](HACKING.md) document for more technical details.
 
+This fork's macOS test and lint workflows can be dispatched manually; releases
+run both checks on the release commit before publication.
+
 ## Roadmap and Status
 
 Ghostty is stable and in use by millions of people and machines daily.
