@@ -27,25 +27,17 @@ env:
   LINUX_SOFTWARE_ARTIFACT_X64: ghostty-custom-software-x86_64-linux-musl.tar.xz
 
 jobs:
-  preflight:
-    name: Require green CI
-    runs-on: ubuntu-26.04-arm
+  macos-test:
     permissions:
       contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+    uses: ./.github/workflows/test.yml
 
-      - name: Require green CI for this commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
-          WORKFLOW: ${{ github.workflow }}
-        run: sh .github/workflows/scripts/require-green-ci.sh
+  macos-lint:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/lint.yml
+
   build:
-    needs: preflight
     name: Build
     runs-on: xcode-27
     permissions:
@@ -89,7 +81,6 @@ jobs:
           path: ${{ env.ARTIFACT }}
 
   linux-x64:
-    needs: preflight
     name: Build Linux x86_64
     runs-on: ubuntu-26.04
     container: alpine:edge
@@ -118,7 +109,6 @@ jobs:
           path: ${{ env.LINUX_ARTIFACT_X64 }}
 
   linux-x64-software:
-    needs: preflight
     name: Build Linux x86_64 static software
     runs-on: ubuntu-26.04
     container: alpine:edge
@@ -169,7 +159,6 @@ jobs:
           path: ${{ env.LINUX_SOFTWARE_ARTIFACT_X64 }}
 
   linux-arm64:
-    needs: preflight
     name: Build Linux aarch64
     runs-on: ubuntu-26.04-arm
     permissions:
@@ -220,7 +209,7 @@ jobs:
 
   release:
     name: Create pre-release
-    needs: [preflight, build, linux-x64, linux-x64-smoke, linux-x64-software, linux-arm64]
+    needs: [macos-test, macos-lint, build, linux-x64, linux-x64-smoke, linux-x64-software, linux-arm64]
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 5
     permissions:
