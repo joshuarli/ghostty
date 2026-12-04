@@ -3,6 +3,7 @@
 A file for [guiding coding agents](https://agents.md/).
 
 This fork's current and future work lives in [docs/roadmap.md](docs/roadmap.md); its Status is the resume point.
+Fork topic docs: [software Wayland profile](docs/SOFTWARE-WAYLAND.md), [keyboard-sound mute](docs/keyboard-mute.md), [libghostty-vt packaging](PACKAGING-LIBGHOSTTY.md).
 
 ## Commands
 
