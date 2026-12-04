@@ -98,7 +98,7 @@ jobs:
 
       - uses: laputa-systems/buildlib/setup@232ff3c587ba7561129c22dbec21348ec315a534 # v0.9.0
         with:
-          tools: cmake gluon
+          tools: cmake gluon git
           lock: .github/tools.lock.json
 
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
@@ -128,12 +128,12 @@ jobs:
       - name: Install toolchain and dependencies
         shell: sh
         run: |
-          apk add --no-cache bash git xz file binutils clang make pkgconfig tar zstd curl ca-certificates \
+          apk add --no-cache bash xz file binutils clang make pkgconfig tar zstd curl ca-certificates \
             wayland-dev libxkbcommon-dev libxkbcommon-static libffi-dev ncurses
 
       - uses: laputa-systems/buildlib/setup@232ff3c587ba7561129c22dbec21348ec315a534 # v0.9.0
         with:
-          tools: cmake gluon
+          tools: cmake gluon git
           lock: .github/tools.lock.json
 
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
@@ -183,7 +183,7 @@ jobs:
       # below mounts them because buildlib setup cannot run inside it.
       - uses: laputa-systems/buildlib/setup@232ff3c587ba7561129c22dbec21348ec315a534 # v0.9.0
         with:
-          tools: cmake gluon
+          tools: cmake gluon git
           lock: .github/tools.lock.json
           cache-dir: ${{ runner.temp }}/laputa-tools
 
