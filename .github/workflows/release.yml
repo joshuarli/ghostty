@@ -56,9 +56,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      - uses: laputa-systems/buildlib/setup@e17359d523dcc5eaa2639e675b98c40b3a17294d # v0.5.0
         with:
-          cache-key: ghosttykit-aarch64-macos
+          tools: zig
+          lock: .github/tools.lock.json
 
       - name: Build GhosttyKit
         run: zig build -Doptimize=ReleaseFast -Dtarget=aarch64-macos.27.0 -Dxcframework-target=native -Demit-macos-app=false -Dsentry=false
@@ -105,9 +106,10 @@ jobs:
         shell: sh
         run: dist/linux/install-build-deps.sh
 
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      - uses: laputa-systems/buildlib/setup@e17359d523dcc5eaa2639e675b98c40b3a17294d # v0.5.0
         with:
-          cache-key: laputa-x86_64-linux-musl
+          tools: zig
+          lock: .github/tools.lock.json
 
       - name: Build and verify Laputa Wayland binary
         run: dist/linux/build-release.sh x86-64 "${{ env.LINUX_ARTIFACT_X64 }}"
@@ -136,9 +138,12 @@ jobs:
           apk add --no-cache bash git xz file binutils clang cmake ninja make pkgconfig tar zstd \
             wayland-dev libxkbcommon-dev libxkbcommon-static libffi-dev ncurses
 
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      - run: apk add --no-cache curl
+
+      - uses: laputa-systems/buildlib/setup@e17359d523dcc5eaa2639e675b98c40b3a17294d # v0.5.0
         with:
-          cache-key: laputa-software-x86_64-linux-musl
+          tools: zig
+          lock: .github/tools.lock.json
 
       - name: Run Wayland and renderer tests
         run: |
