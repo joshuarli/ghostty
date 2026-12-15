@@ -3,6 +3,11 @@ name: release
 on:
   workflow_dispatch:
     inputs:
+      qualification_only:
+        description: "Build and verify artifacts without publishing a release."
+        type: boolean
+        required: false
+        default: false
       release_tag:
         description: "Version tag to publish (e.g. v1.4.1-custom.1). Empty keeps the SHA pre-release only."
         required: false
@@ -220,7 +225,7 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > dist/COMMIT
 
       - name: Create pre-release
-        if: ${{ inputs.release_tag == '' }}
+        if: ${{ inputs.qualification_only == false && inputs.release_tag == '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: release-${{ github.sha }}
@@ -239,7 +244,7 @@ jobs:
           fi
 
       - name: Publish versioned release
-        if: ${{ inputs.release_tag != '' }}
+        if: ${{ inputs.qualification_only == false && inputs.release_tag != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
