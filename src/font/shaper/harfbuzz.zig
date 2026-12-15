@@ -910,7 +910,7 @@ test "shaper keeps a grapheme in one discovered fallback font" {
     var lib = try Library.init(alloc);
     defer lib.deinit();
 
-    var disco = font.Discover.init(lib);
+    var disco = try font.Discover.init(lib);
     defer disco.deinit();
 
     var c = Collection.init();

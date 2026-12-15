@@ -379,7 +379,9 @@ pub const RustFontconfig = struct {
     lib: Library,
     cache: ?rust_fontconfig.Cache,
 
-    pub fn init(lib: Library) RustFontconfig {
+    /// Never fails, but returns an error union to match the other
+    /// discovery backends, whose init can.
+    pub fn init(lib: Library) error{}!RustFontconfig {
         const cache = rust_fontconfig.Cache.init() catch |err| {
             log.err("rust-fontconfig cache build failed err={}", .{err});
             return .{ .lib = lib, .cache = null };
@@ -1538,7 +1540,7 @@ test "rust-fontconfig family selection honors style" {
 
     var lib = try Library.init(alloc);
     defer lib.deinit();
-    var disco = RustFontconfig.init(lib);
+    var disco = try RustFontconfig.init(lib);
     defer disco.deinit();
 
     const cases = [_]struct { bold: bool, italic: bool, name: []const u8 }{
@@ -1588,7 +1590,7 @@ test "rust-fontconfig cluster fallback never splits a cluster" {
 
     var lib = try Library.init(alloc);
     defer lib.deinit();
-    var disco = RustFontconfig.init(lib);
+    var disco = try RustFontconfig.init(lib);
     defer disco.deinit();
 
     const heart: u21 = 0x2764;
@@ -1635,7 +1637,7 @@ test "rust-fontconfig cluster fallback prefers the font declaring the script" {
 
     var lib = try Library.init(alloc);
     defer lib.deinit();
-    var disco = RustFontconfig.init(lib);
+    var disco = try RustFontconfig.init(lib);
     defer disco.deinit();
 
     var it = try disco.discoverCluster(alloc, &.{0x3B1}, .{ .size = 12 });
