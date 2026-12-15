@@ -82,7 +82,7 @@ pub fn run(self: *App) !void {
     const conn = self.conn.?;
     while (self.running) {
         try conn.wait(-1);
-        try self.core_app.tick(self);
+        try self.core_app.tick();
         conn.refreshInputMethod();
         if (self.surface) |s| {
             s.present();
