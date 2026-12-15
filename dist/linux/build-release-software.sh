@@ -4,7 +4,6 @@
 # Usage: build-release-software.sh <artifact.tar.xz>
 set -eu
 
-here=$(cd "$(dirname "$0")" && pwd)
 apk add --no-cache bash xz file binutils clang make pkgconfig tar zstd curl ca-certificates \
   wayland-dev libxkbcommon-dev libxkbcommon-static libffi-dev ncurses
 # The workflow mounts the owned cmake and gluon installed by buildlib setup on
@@ -17,7 +16,7 @@ curl -fsSL -o /tmp/zig.tar.xz "https://ziglang.org/download/0.17.1/$zig.tar.xz"
 echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  /tmp/zig.tar.xz" | sha256sum -c -
 mkdir -p /opt
 tar -xf /tmp/zig.tar.xz -C /opt
-export PATH=/opt/$zig:$PATH
+export PATH="/opt/$zig:$PATH"
 
 zig build test -Dapp-runtime=wayland -Drenderer=software -Dtest-filter=wayland
 zig build test -Dapp-runtime=wayland -Drenderer=software -Dtest-filter=renderer

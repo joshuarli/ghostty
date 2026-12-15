@@ -101,7 +101,9 @@ jobs:
 
       - name: Build and verify Laputa Wayland binary in Alpine
         run: |
-          docker run --rm --platform linux/amd64 -v "$PWD:/work" -v "$RUNNER_TEMP/laputa-tools:$RUNNER_TEMP/laputa-tools:ro" -e "OWNED_TOOLS_PATH=$(printf '%s\n' "$PATH" | tr ':' '\n' | grep -F "$RUNNER_TEMP/laputa-tools/" | paste -sd: -)" -w /work alpine:edge dist/linux/build-release-x64.sh "${{ env.LINUX_ARTIFACT_X64 }}"
+          docker run --rm --platform linux/amd64 -v "$PWD:/work" -v "$RUNNER_TEMP/laputa-tools:$RUNNER_TEMP/laputa-tools:ro" -e "OWNED_TOOLS_PATH=$(printf '%s\n' "$PATH" | tr ':' '\n' | grep -F "$RUNNER_TEMP/laputa-tools/" | paste -sd: -)" -w /work alpine:edge dist/linux/build-release-x64.sh "$LINUX_ARTIFACT_X64"
+        env:
+          LINUX_ARTIFACT_X64: ${{ env.LINUX_ARTIFACT_X64 }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -129,7 +131,9 @@ jobs:
 
       - name: Build static software binary in Alpine
         run: |
-          docker run --rm --platform linux/amd64 -v "$PWD:/work" -v "$RUNNER_TEMP/laputa-tools:$RUNNER_TEMP/laputa-tools:ro" -e "OWNED_TOOLS_PATH=$(printf '%s\n' "$PATH" | tr ':' '\n' | grep -F "$RUNNER_TEMP/laputa-tools/" | paste -sd: -)" -w /work alpine:edge dist/linux/build-release-software.sh "${{ env.LINUX_SOFTWARE_ARTIFACT_X64 }}"
+          docker run --rm --platform linux/amd64 -v "$PWD:/work" -v "$RUNNER_TEMP/laputa-tools:$RUNNER_TEMP/laputa-tools:ro" -e "OWNED_TOOLS_PATH=$(printf '%s\n' "$PATH" | tr ':' '\n' | grep -F "$RUNNER_TEMP/laputa-tools/" | paste -sd: -)" -w /work alpine:edge dist/linux/build-release-software.sh "$LINUX_SOFTWARE_ARTIFACT_X64"
+        env:
+          LINUX_SOFTWARE_ARTIFACT_X64: ${{ env.LINUX_SOFTWARE_ARTIFACT_X64 }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -190,7 +194,9 @@ jobs:
           name: ghostty-custom-x86_64-linux-musl
 
       - name: Run packaged binary on clean Alpine
-        run: docker run --rm --platform linux/amd64 -v "$PWD:/work" -w /work alpine:edge dist/linux/smoke-release.sh "${{ env.LINUX_ARTIFACT_X64 }}"
+        run: docker run --rm --platform linux/amd64 -v "$PWD:/work" -w /work alpine:edge dist/linux/smoke-release.sh "$LINUX_ARTIFACT_X64"
+        env:
+          LINUX_ARTIFACT_X64: ${{ env.LINUX_ARTIFACT_X64 }}
 
   release:
     name: Create pre-release
