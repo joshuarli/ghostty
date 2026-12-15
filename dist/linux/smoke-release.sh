@@ -19,11 +19,12 @@ case $version in *wayland*) ;; *) echo "not a Wayland build: $version" >&2; exit
 "$bin" +show-config >/dev/null
 
 # ghostty exposes its terminfo only through +ssh, which compiles it into
-# ~/.terminfo on the remote host; point it at a local shim.
+# ~/.terminfo on the remote host; point it at a local shim. The shim reports
+# a forced tty so +ssh takes the interactive-session install path.
 cat >"$dir/ssh" <<'SH'
 #!/bin/sh
 if [ "$1" = -G ]; then
-    printf 'user root\nhostname local\nport 22\n'
+    printf 'user root\nhostname local\nport 22\nrequesttty force\n'
     exit 0
 fi
 for arg do last=$arg; done
