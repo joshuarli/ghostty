@@ -31,12 +31,12 @@ jobs:
   macos-test:
     permissions:
       contents: read
-    uses: ./.github/workflows/test.yml
+    uses: $/.github/workflows/test.yml
 
   macos-lint:
     permissions:
       contents: read
-    uses: ./.github/workflows/lint.yml
+    uses: $/.github/workflows/lint.yml
 
   build:
     name: Build
