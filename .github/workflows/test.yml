@@ -47,3 +47,31 @@ jobs:
             zig-${{ github.job }}-${{ env.ZIG_VERSION }}-${{ runner.os }}-${{ runner.arch }}-
       - name: test
         run: make test
+  guest-observe:
+    name: guest observe
+    runs-on: smol-macos-arm64-xcode27
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Observe guest utilization during a short workload
+        run: |
+          observe() {
+            printf 'guest-observe: wall=%s ' "$(date +%s)"
+            top -l 2 -s 1 -n 0 | awk '/CPU usage/ { cpu=$0 } /PhysMem/ { mem=$0 } END { print cpu " | " mem }'
+          }
+          echo "guest-observe: ncpu=$(sysctl -n hw.ncpu) memsize=$(sysctl -n hw.memsize)"
+          sleep 4
+          echo "guest-observe: phase=idle"
+          observe
+          sh -c 'while :; do :; done' & p1=$!
+          sh -c 'while :; do :; done' & p2=$!
+          trap 'kill "$p1" "$p2" 2>/dev/null || true' EXIT
+          echo "guest-observe: phase=busy"
+          for i in 1 2 3; do observe; done
+          kill "$p1" "$p2"
+          wait "$p1" "$p2" 2>/dev/null || true
+          trap - EXIT
+          echo "guest-observe: phase=after"
+          sleep 2
+          observe
