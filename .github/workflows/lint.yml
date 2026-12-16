@@ -20,7 +20,7 @@ env:
 jobs:
   lint:
     name: lint
-    runs-on: xcode-27
+    runs-on: smol-macos-arm64-xcode27
     timeout-minutes: 60
     permissions:
       contents: read
