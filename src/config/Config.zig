@@ -4310,6 +4310,7 @@ test "window-close-tab-focus" {
         var reader: std.Io.Reader = .fixed(data);
         var cfg = try Config.default(alloc);
         defer cfg.deinit();
+        cfg.theme = null;
         try cfg.loadReader(
             alloc,
             &reader,
