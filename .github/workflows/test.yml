@@ -39,6 +39,6 @@ jobs:
           key: zig-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/tools.lock.json') }}-${{ hashFiles('build.zig.zon') }}-${{ github.sha }}
           restore-keys: |
             zig-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/tools.lock.json') }}-${{ hashFiles('build.zig.zon') }}-
-            zig-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-
+            zig-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/tools.lock.json') }}-
       - name: test
         run: make test
