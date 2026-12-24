@@ -14,9 +14,6 @@ defaults:
   run:
     shell: bash -euo pipefail {0}
 
-env:
-  ZIG_VERSION: 0.17.1
-
 jobs:
   lint:
     name: lint
@@ -29,21 +26,19 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
-      - name: Install Zig
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/zig.tar.xz" "https://ziglang.org/download/$ZIG_VERSION/zig-aarch64-macos-$ZIG_VERSION.tar.xz"
-          echo "75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d  $RUNNER_TEMP/zig.tar.xz" | shasum -a 256 -c -
-          tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/zig-aarch64-macos-$ZIG_VERSION" >> "$GITHUB_PATH"
+      - uses: laputa-systems/buildlib/setup@2da717c9157b9312f88972fd944c1f1f2a59d6af # v0.10.0
+        with:
+          tools: zig
+          lock: .github/tools.lock.json
       - name: Restore and save Zig cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/zig
             .zig-cache
-          key: zig-${{ github.job }}-${{ env.ZIG_VERSION }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build.zig.zon') }}-${{ github.sha }}
+          key: zig-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/tools.lock.json') }}-${{ hashFiles('build.zig.zon') }}-${{ github.sha }}
           restore-keys: |
-            zig-${{ github.job }}-${{ env.ZIG_VERSION }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build.zig.zon') }}-
-            zig-${{ github.job }}-${{ env.ZIG_VERSION }}-${{ runner.os }}-${{ runner.arch }}-
+            zig-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/tools.lock.json') }}-${{ hashFiles('build.zig.zon') }}-
+            zig-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/tools.lock.json') }}-
       - name: lint
         run: make lint
