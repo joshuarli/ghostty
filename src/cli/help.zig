@@ -73,14 +73,15 @@ pub fn run(alloc: Allocator) !u8 {
     return 0;
 }
 
+pub const maintainer = "Maintained by Joshua Li: https://github.com/joshuarli/ghostty\n";
+
 const footer =
     \\
     \\Specify `+<action> --help` to see the help for a specific action,
     \\where `<action>` is one of actions listed above.
     \\
-    \\Maintained by Joshua Li: https://github.com/joshuarli/ghostty
     \\
-;
+++ maintainer;
 
 test "help footer names the maintained repository" {
     try std.testing.expect(std.mem.indexOf(

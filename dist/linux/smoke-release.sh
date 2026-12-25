@@ -16,6 +16,7 @@ bin=$dir/ghostty
 
 version=$("$bin" --version)
 case $version in *wayland*) ;; *) echo "not a Wayland build: $version" >&2; exit 1 ;; esac
+case $version in *+0000000*) echo "no source revision: $version" >&2; exit 1 ;; esac
 "$bin" +show-config >/dev/null
 
 # ghostty exposes its terminfo only through +ssh, which compiles it into

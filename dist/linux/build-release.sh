@@ -9,6 +9,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 "$here/build-rust-fontconfig.sh"
 
+# The container runs as root over a checkout another user owns, which git refuses
+# to read, and the build would then report revision 0000000.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
+
 zig build -Dapp-runtime=wayland -Doptimize=ReleaseFast -Dstrip=true \
     -Demit-themes=false -Di18n=false -Dcpu=baseline -Dfont-backend=rust_fontconfig_freetype \
     -fsys=freetype -fsys=harfbuzz -fsys=libpng -fsys=zlib
