@@ -7,6 +7,7 @@ const internal_os = @import("../os/main.zig");
 const xev = @import("../global.zig").xev;
 const renderer = @import("../renderer.zig");
 const global = @import("../global.zig");
+const help = @import("help.zig");
 
 const gtk_version = @import("../apprt/gtk/gtk_version.zig");
 const adw_version = @import("../apprt/gtk/adw_version.zig");
@@ -28,7 +29,7 @@ pub fn run(alloc: Allocator) !u8 {
 
     if (tty) if (build_config.version.build) |commit_hash| {
         try stdout.print(
-            "\x1b]8;;https://github.com/ghostty-org/ghostty/commit/{s}\x1b\\",
+            "\x1b]8;;https://github.com/joshuarli/ghostty/commit/{s}\x1b\\",
             .{commit_hash},
         );
     };
@@ -73,6 +74,8 @@ pub fn run(alloc: Allocator) !u8 {
             try stdout.print("  - libwayland    : disabled\n", .{});
         }
     }
+
+    if (tty) try stdout.writeAll("\n" ++ help.maintainer);
 
     // Don't forget to flush!
     try stdout.flush();
