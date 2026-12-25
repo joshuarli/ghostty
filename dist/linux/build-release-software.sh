@@ -11,6 +11,10 @@ apk add --no-cache bash xz file binutils clang make pkgconfig tar zstd curl ca-c
 PATH=${OWNED_TOOLS_PATH:?OWNED_TOOLS_PATH names the owned tool directories}:$PATH
 export PATH
 
+# The container runs as root over a checkout another user owns, which git refuses
+# to read, and the build would then report revision 0000000.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
+
 zig build test -Dapp-runtime=wayland -Drenderer=software -Dtest-filter=wayland
 zig build test -Dapp-runtime=wayland -Drenderer=software -Dtest-filter=renderer
 
@@ -22,7 +26,9 @@ file zig-out/bin/ghostty | tee file.txt
 grep -q "ELF 64-bit LSB.*x86-64" file.txt
 test -z "$(readelf -lW zig-out/bin/ghostty | grep -E 'INTERP')"
 test -z "$(readelf -dW zig-out/bin/ghostty | grep -E 'NEEDED')"
-./zig-out/bin/ghostty --version | grep -q "wayland"
+version=$(./zig-out/bin/ghostty --version)
+case $version in *wayland*) ;; *) echo "not a Wayland build: $version" >&2; exit 1 ;; esac
+case $version in *+0000000*) echo "no source revision: $version" >&2; exit 1 ;; esac
 ./zig-out/bin/ghostty +show-config > /dev/null
 
 tar cJf "$1" -C zig-out/bin ghostty
