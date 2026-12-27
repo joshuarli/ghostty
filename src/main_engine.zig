@@ -48,8 +48,9 @@ pub const Options = extern struct {
     height: u32,
     /// Physical pixels per logical pixel.
     scale: f32,
-    /// Program and arguments, or none for the user's login shell. Copied.
-    argv: [*]const [*:0]const u8,
+    /// Program and arguments. Copied. With an argc of zero the user's login
+    /// shell runs, and argv may be null.
+    argv: ?[*]const [*:0]const u8,
     argc: usize,
     /// A compiled terminfo database that describes xterm-ghostty. Programs
     /// see xterm-256color without one. Copied.
@@ -196,8 +197,10 @@ fn hostConfig(gpa: std.mem.Allocator, opts: *const Options) !Config {
         null;
     defer if (terminfo) |arg| gpa.free(arg);
     if (terminfo) |arg| try args.appendSlice(gpa, &.{ "--env=TERM=xterm-ghostty", arg });
-    if (opts.argc > 0) try args.append(gpa, "-e");
-    for (opts.argv[0..opts.argc]) |arg| try args.append(gpa, std.mem.span(arg));
+    if (opts.argc > 0) {
+        try args.append(gpa, "-e");
+        for (opts.argv.?[0..opts.argc]) |arg| try args.append(gpa, std.mem.span(arg));
+    }
     var iter = cli_args.sliceIterator(args.items);
     try config.loadIter(gpa, &iter);
 
@@ -238,6 +241,7 @@ export fn ghostty_engine_new(opts: *const Options, out: *?*Engine) Status {
     if (opts.abi_version != abi_version or
         (opts.native_layer and build_config.renderer != .metal) or
         opts.width == 0 or opts.height == 0 or
+        (opts.argc > 0 and opts.argv == null) or
         !(std.math.isFinite(opts.scale) and opts.scale > 0)) return .invalid_argument;
     if (live.swap(true, .acq_rel)) return .already_exists;
 
