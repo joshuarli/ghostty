@@ -37,6 +37,8 @@ pub fn initStatic(
             .omit_frame_pointer = deps.config.omitFramePointer(),
             .unwind_tables = if (deps.config.strip) .none else .sync,
             .link_libc = true,
+            // XTTY is a static position-independent executable.
+            .pic = if (deps.config.app_runtime == .host) true else null,
         }),
 
         // Fails on self-hosted x86_64 on macOS
