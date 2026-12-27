@@ -7,6 +7,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const build_config = @import("../build_config.zig");
 const font = @import("../font/main.zig");
+const global = @import("../global.zig");
 const rendererpkg = @import("../renderer.zig");
 const shadertoy = @import("shadertoy.zig");
 
@@ -22,10 +23,13 @@ pub const Texture = TextureModule.Texture;
 const TextureFormat = TextureModule.Format;
 const TextureOptions = TextureModule.Options;
 pub const Target = @import("software/Target.zig").Target;
+const TargetPixel = @import("software/Target.zig").Pixel;
 pub const Damage = @import("software/Damage.zig").Damage;
 pub const DamageRect = @import("software/Damage.zig").Rect;
 pub const Frame = @import("software/Frame.zig").Frame;
 pub const RenderPass = @import("software/Frame.zig").RenderPass;
+const Crt = @import("software/crt.zig").Crt;
+const CrtParams = @import("software/crt.zig").Params;
 
 pub const Software = @This();
 
@@ -40,6 +44,9 @@ const CellBg = shaders.CellBg;
 const Uniforms = shaders.Uniforms;
 
 const log = std.log.scoped(.software_renderer);
+
+/// The CRT pulse takes 3.8 seconds, so about 30 steps a second look smooth.
+const crt_interval_ms = 33;
 
 pub const Device = struct {
     pub const Options = struct {};
@@ -108,6 +115,9 @@ previous_uniforms: Uniforms = undefined,
 dirty_rows: []bool = &.{},
 damage_rects: std.ArrayListUnmanaged(DamageRect) = .empty,
 current_damage: Damage = .full,
+/// Set while the CRT effect is on.
+crt: ?Crt = null,
+crt_start: ?std.Io.Timestamp = null,
 
 pub fn init(
     alloc: Allocator,
@@ -127,6 +137,7 @@ pub fn deinit(self: *Software) void {
     self.previous.deinit(self.alloc);
     self.alloc.free(self.dirty_rows);
     self.damage_rects.deinit(self.alloc);
+    if (self.crt) |*crt| crt.deinit();
     self.* = undefined;
 }
 
@@ -268,12 +279,17 @@ fn completeFrame(
     _ = sync;
     const self: *Software = @ptrCast(@alignCast(api));
     const renderer: *Generic = @ptrCast(@alignCast(renderer_ptr));
-    if (self.current_damage.isEmpty()) {
+    const pixels, const damage = self.applyEffect(renderer, target) catch |err| {
+        log.warn("CRT effect failed err={}", .{err});
+        renderer.frameCompleted(.unhealthy);
+        return;
+    };
+    if (damage.isEmpty()) {
         target.state.content_valid = true;
         renderer.frameCompleted(.healthy);
         return;
     }
-    const exported = self.present(target.*, renderer.presentationHealth()) catch |err| {
+    const exported = self.present(target.*, pixels, damage) catch |err| {
         log.warn("software present failed err={}", .{err});
         renderer.frameCompleted(.unhealthy);
         return;
@@ -283,17 +299,66 @@ fn completeFrame(
     renderer.frameCompleted(.healthy);
 }
 
-pub fn present(
+/// Milliseconds until the CRT pulse needs another frame, or null when nothing
+/// on screen pulses.
+pub fn effectInterval(self: *const Software) ?u64 {
+    const crt = self.crt orelse return null;
+    return if (crt.animates()) crt_interval_ms else null;
+}
+
+/// The pixels to present for a finished target, and which of them changed.
+fn applyEffect(
+    self: *Software,
+    renderer: *const Generic,
+    target: *const Target,
+) !struct { []const TargetPixel, Damage } {
+    const pixels = target.pixels[0 .. @as(usize, target.width) * target.height];
+    if (!renderer.config.crt_effect) {
+        if (self.crt) |*crt| {
+            crt.deinit();
+            self.crt = null;
+            return .{ pixels, .full };
+        }
+        return .{ pixels, self.current_damage };
+    }
+
+    if (self.crt == null) self.crt = .init(self.alloc);
+    const crt = &self.crt.?;
+    const now: std.Io.Timestamp = .now(global.io(), .awake);
+    const start = self.crt_start orelse now;
+    self.crt_start = start;
+    const elapsed_ns: f64 = @floatFromInt(start.durationTo(now).nanoseconds);
+
+    const uniforms = &renderer.uniforms;
+    const params: CrtParams = .{
+        .linear = uniforms.bools.use_linear_blending,
+        .background = uniforms.bg_color[0..3].*,
+        .selection = if (renderer.config.selection_background) |selection| switch (selection) {
+            .color => |color| .{ color.r, color.g, color.b },
+            .@"cell-foreground", .@"cell-background" => @splat(0),
+        } else @splat(0),
+    };
+    const damage = try crt.update(
+        pixels,
+        target.width,
+        target.height,
+        self.current_damage,
+        params,
+        elapsed_ns / std.time.ns_per_s,
+    );
+    return .{ crt.pixels, damage };
+}
+
+fn present(
     self: *Software,
     target: Target,
-    presentation_health: rendererpkg.Health,
+    source: []const TargetPixel,
+    source_damage: Damage,
 ) !ExportedFrame {
-    _ = presentation_health;
-    const pixel_count = @as(usize, target.width) * target.height;
-    const pixels = try self.alloc.dupe(u8, std.mem.sliceAsBytes(target.pixels[0..pixel_count]));
+    const pixels = try self.alloc.dupe(u8, std.mem.sliceAsBytes(source));
     errdefer self.alloc.free(pixels);
 
-    const damage: ?[]DamageRect = switch (self.current_damage) {
+    const damage: ?[]DamageRect = switch (source_damage) {
         .full => null,
         .rects => |rects| if (rects.len == 0) null else self.alloc.dupe(DamageRect, rects) catch null,
     };
@@ -573,6 +638,7 @@ test {
     _ = @import("software/Sampler.zig");
     _ = @import("software/Target.zig");
     _ = @import("software/Texture.zig");
+    _ = @import("software/crt.zig");
     _ = @import("software/raster.zig");
     _ = @import("software/reference_test.zig");
     _ = @import("software/shaders.zig");

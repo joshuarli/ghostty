@@ -3309,6 +3309,12 @@ keybind: Keybinds = .{},
 /// This can be changed at runtime and will affect all open terminals.
 @"custom-shader-animation": CustomShaderAnimation = .true,
 
+/// Draw the Black Phosphor CRT effect: curved glass, scanlines, phosphor glow
+/// and a pulse over highlighted text. Only the software renderer reads this;
+/// GPU renderers load the same effect as a custom shader. The pulse follows
+/// `custom-shader-animation`.
+@"crt-effect": bool = build_config.app_runtime == .host,
+
 /// Bell features to enable if bell support is available in your runtime. Not
 /// all features are available on all runtimes. The format of this is a list of
 /// features to enable separated by commas. If you prefix a feature with `no-`
@@ -10870,7 +10876,9 @@ test "personal defaults" {
     defer cfg.deinit();
     if (comptime build_config.app_runtime == .host) {
         try testing.expect(cfg.theme == null);
+        try testing.expect(cfg.@"crt-effect");
     } else {
+        try testing.expect(!cfg.@"crt-effect");
         const theme = cfg.theme orelse return error.TestUnexpectedResult;
         try testing.expectEqualStrings("Black Phosphor", theme.light);
         try testing.expectEqualStrings("Black Phosphor", theme.dark);

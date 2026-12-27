@@ -637,6 +637,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             background_blur: configpkg.Config.BackgroundBlur,
             scroll_to_bottom_on_output: bool,
             custom_shader_animation: configpkg.CustomShaderAnimation,
+            crt_effect: bool,
             foreground_color_transition_ms: u64,
 
             pub fn init(
@@ -713,6 +714,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     .background_blur = config.@"background-blur",
                     .scroll_to_bottom_on_output = config.@"scroll-to-bottom".output,
                     .custom_shader_animation = config.@"custom-shader-animation",
+                    .crt_effect = config.@"crt-effect",
                     .foreground_color_transition_ms = @divTrunc(
                         config.@"foreground-color-transition".duration,
                         std.time.ns_per_ms,
@@ -1202,11 +1204,16 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
         /// draws, so this is compared against them above.
         fn drawWakeDelay(self: *const Self) ?u64 {
             var delay: ?u64 = shader: {
-                if (!self.has_custom_shaders) break :shader null;
+                const interval = if (self.has_custom_shaders)
+                    draw_interval_ms
+                else if (comptime @hasDecl(GraphicsAPI, "effectInterval"))
+                    self.api.effectInterval() orelse break :shader null
+                else
+                    break :shader null;
                 break :shader switch (self.config.custom_shader_animation) {
                     .false => null,
-                    .always => draw_interval_ms,
-                    .true => if (self.focused) draw_interval_ms else null,
+                    .always => interval,
+                    .true => if (self.focused) interval else null,
                 };
             };
 

@@ -77,7 +77,7 @@ fn luminance(r: u16, g: u16, b: u16) u32 {
     return (@as(u32, r) * 2126 + @as(u32, g) * 7152 + @as(u32, b) * 722) / 10000;
 }
 
-fn encodeLinear(r: u32, g: u32, b: u32) [3]u8 {
+pub fn encodeLinear(r: u32, g: u32, b: u32) [3]u8 {
     return .{
         encode16[@min(r, 65535)],
         encode16[@min(g, 65535)],

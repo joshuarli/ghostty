@@ -535,6 +535,10 @@ pub fn add(
         step.root_module.addAnonymousImport("ghostty_metallib", .{
             .root_source_file = metallib.output,
         });
+        // Xcode links Metal into the app, but nothing does so for the tests.
+        if (step.kind == .@"test" and self.config.renderer == .metal) {
+            step.root_module.linkFramework("Metal", .{});
+        }
     }
 
     // Other dependencies, mostly pure Zig

@@ -39,6 +39,11 @@ pub const swap_chain_count = 3;
 
 const log = std.log.scoped(.metal);
 
+test {
+    _ = @import("metal/crt_test.zig");
+    _ = @import("software/crt.zig");
+}
+
 layer: IOSurfaceLayer,
 
 /// The shared render device.

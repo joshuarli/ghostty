@@ -333,7 +333,7 @@ pub const BgImage = extern struct {
 };
 
 /// Initialize the MTLLibrary. A MTLLibrary is a collection of shaders.
-fn initLibrary(device: objc.Object) !objc.Object {
+pub fn initLibrary(device: objc.Object) !objc.Object {
     const start: std.Io.Timestamp = .now(global.io(), .awake);
 
     const data = try macos.dispatch.Data.create(
@@ -400,7 +400,7 @@ fn initPostPipelines(
 }
 
 /// Initialize a single custom shader pipeline from shader source.
-fn initPostPipeline(
+pub fn initPostPipeline(
     device: objc.Object,
     library: objc.Object,
     data: [:0]const u8,

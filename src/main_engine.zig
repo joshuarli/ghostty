@@ -27,7 +27,7 @@ const log = std.log.scoped(.engine);
 pub const std_options = @import("main_ghostty.zig").std_options;
 
 /// Changes whenever a function signature or struct layout here changes.
-pub const abi_version: u32 = 3;
+pub const abi_version: u32 = 4;
 
 pub const Status = enum(c_int) {
     ok = 0,
@@ -52,6 +52,8 @@ pub const Options = extern struct {
     argc: usize,
     /// Play key sounds and answer ghostty mute. The host plays the macOS bell.
     sound: bool,
+    /// Draw the CRT effect. Without it frames hold plain terminal pixels.
+    crt_effect: bool,
     wakeup: ?*const fn (?*anyopaque) callconv(.c) void,
     userdata: ?*anyopaque,
 };
@@ -126,7 +128,7 @@ pub const Engine = struct {
 
         self.* = .{ .core_app = core_app, .app = undefined, .surface = undefined };
         {
-            var config = try hostConfig(alloc, opts.argv[0..opts.argc]);
+            var config = try hostConfig(alloc, opts);
             errdefer config.deinit();
             self.app.init(core_app, config, if (opts.wakeup) |func| .{
                 .func = func,
@@ -160,7 +162,7 @@ pub const Engine = struct {
 /// from the user's files, so the same build and command behave the same
 /// everywhere. Every value goes through the argument parser because the config
 /// rebuilds itself by replaying arguments.
-fn hostConfig(gpa: std.mem.Allocator, argv: []const [*:0]const u8) !Config {
+fn hostConfig(gpa: std.mem.Allocator, opts: *const Options) !Config {
     var config = try Config.default(gpa);
     errdefer config.deinit();
 
@@ -176,9 +178,10 @@ fn hostConfig(gpa: std.mem.Allocator, argv: []const [*:0]const u8) !Config {
         "--wait-after-command=true",
         // The host presents frames, so it owns pacing.
         "--window-vsync=false",
+        if (opts.crt_effect) "--crt-effect=true" else "--crt-effect=false",
         "-e",
     });
-    for (argv) |arg| try args.append(gpa, std.mem.span(arg));
+    for (opts.argv[0..opts.argc]) |arg| try args.append(gpa, std.mem.span(arg));
     var iter = cli_args.sliceIterator(args.items);
     try config.loadIter(gpa, &iter);
 
