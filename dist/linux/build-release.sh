@@ -14,7 +14,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
 
 zig build -Dapp-runtime=wayland -Doptimize=ReleaseFast -Dstrip=true \
-    -Demit-themes=false -Dcpu=baseline -Dfont-backend=rust_fontconfig_freetype \
+    -Dcpu=baseline -Dfont-backend=rust_fontconfig_freetype \
     -fsys=freetype -fsys=harfbuzz -fsys=libpng -fsys=zlib
 
 bin=zig-out/bin/ghostty

@@ -17,7 +17,7 @@ Static musl release build for x86_64:
 ```sh
 zig build -Dapp-runtime=wayland -Drenderer=software \
   -Dtarget=x86_64-linux-musl -Doptimize=ReleaseFast -Dstrip=true \
-  -Demit-themes=false -Dcpu=baseline
+  -Dcpu=baseline
 ```
 
 The release workflow publishes this build for x86_64 as its own artifact,

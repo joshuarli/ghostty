@@ -108,29 +108,13 @@ pub fn init(b: *std.Build, cfg: *const Config, deps: *const SharedDeps) !Ghostty
         try steps.append(b.allocator, &install_step.step);
     }
 
-    // Personal themes baked into the build so the default theme is
-    // available on a fresh install without user config. Always
-    // installed because the default config depends on it, independent
-    // of emit-themes.
+    // The default configuration needs Black Phosphor on a fresh install.
     {
         const install_step = b.addInstallFile(
             b.path("dist/themes/Black Phosphor"),
             "share/ghostty/themes/Black Phosphor",
         );
         try steps.append(b.allocator, &install_step.step);
-    }
-
-    // Themes
-    if (cfg.emit_themes) {
-        if (b.lazyDependency("iterm2_themes", .{})) |upstream| {
-            const install_step = b.addInstallDirectory(.{
-                .source_dir = upstream.path(""),
-                .install_dir = .{ .custom = "share" },
-                .install_subdir = b.pathJoin(&.{ "ghostty", "themes" }),
-                .exclude_extensions = &.{".md"},
-            });
-            try steps.append(b.allocator, &install_step.step);
-        }
     }
 
     // Fish shell completions
