@@ -1,21 +1,5 @@
 //! Generates pkg-config `.pc` files at build time. See
 //! `src/extra/pkg-config.zig` for the tool that writes them.
-//!
-//! Usage:
-//!
-//! ```zig
-//! const pkg_config: GhosttyPkgConfig = try .init(b, .{
-//!     .name = "ghostty-vt",
-//!     .description = "Ghostty VT library",
-//!     .version = version,
-//!     .libs = &.{ "-L${libdir}", "-lghostty-vt" },
-//! });
-//! b.getInstallStep().dependOn(&b.addInstallFileWithDir(
-//!     pkg_config.getSharedFile(),
-//!     .lib,
-//!     "pkgconfig/libghostty-vt.pc",
-//! ).step);
-//! ```
 const GhosttyPkgConfig = @This();
 
 const std = @import("std");

@@ -404,10 +404,7 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     const strip = b.option(
         bool,
         "strip",
-        "Strip debug info and symbols from the final artifacts. For the " ++
-            "app, defaults to true for ReleaseFast and ReleaseSmall. For " ++
-            "libghostty-vt, defaults to true only for ReleaseSmall, so " ++
-            "packagers can split out debug info.",
+        "Strip debug info and symbols. Defaults to true for ReleaseFast and ReleaseSmall.",
     );
     config.strip = strip orelse switch (optimize) {
         .debug => false,

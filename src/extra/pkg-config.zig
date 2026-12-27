@@ -1,5 +1,4 @@
-//! Generates a pkg-config `.pc` file for libghostty-vt (and for the
-//! internal libghostty), and writes it to stdout.
+//! Writes the internal libghostty pkg-config file to stdout.
 //!
 //! The build script can't write this file itself. In Zig 0.17 the build
 //! script runs before Zig knows the final install directories, so the
@@ -13,34 +12,6 @@
 //! The four directories come from `InstallDirs.addRunArgs`. The other
 //! fields (name, version, flags) are compiled in through the `options`
 //! module.
-//!
-//! The file records where the package will be once installed, even for a
-//! staged install. For example, after
-//!
-//!     DESTDIR=/stage zig build -Demit-lib-vt --prefix /usr --prefix-lib-dir lib64
-//!
-//! the shared file starts with:
-//!
-//!     prefix=/usr
-//!     includedir=${prefix}/include
-//!     libdir=${prefix}/lib64
-//!
-//! When the `relocatable` option is set, the file doesn't record where
-//! the package was installed. Instead it finds the prefix from its own
-//! location, using the `${pcfiledir}` variable that pkg-config sets to
-//! the directory holding the file. After
-//!
-//!     zig build -Demit-lib-vt --prefix C:\ghostty-vt --prefix-lib-dir lib\x64
-//!
-//! the file is in `lib\x64\pkgconfig`, three levels below the prefix, and
-//! the shared file starts with:
-//!
-//!     prefix=${pcfiledir}/../../..
-//!     includedir=${prefix}/include
-//!     libdir=${prefix}/lib/x64
-//!
-//! None of these lines name `C:\ghostty-vt`, so the tree keeps working
-//! when it is moved or unzipped somewhere else.
 
 const std = @import("std");
 const options = @import("options");

@@ -16,11 +16,6 @@ options: *std.Build.Step.Options,
 help_strings: HelpStrings,
 metallib: ?*MetallibStep,
 unicode_tables: UnicodeTables,
-/// The animation data for `ghostty +boo`. Building it compiles a helper
-/// program that links zlib, so a libghostty-vt build leaves it null and
-/// never downloads zlib. `add` requires it, and the only artifacts a
-/// libghostty-vt build passes to `add` are the bench tools
-/// (-Demit-bench), so it is kept for those.
 framedata: ?GhosttyFrameData,
 uucode_tables: std.Build.LazyPath,
 
@@ -175,13 +170,7 @@ pub fn add(
     var static_libs: LazyPathList = .empty;
     errdefer static_libs.deinit(b.allocator);
 
-    // WARNING: This is a hack!
-    // If we're cross-compiling to Darwin then we don't add any deps.
-    // We don't support cross-compiling to Darwin but due to the way
-    // lazy dependencies work with Zig, we call this function. So we just
-    // bail. The build will fail but the build would've failed anyways.
-    // And this lets other non-platform-specific targets like `-Demit-lib-vt`
-    // cross-compile properly.
+    // Zig evaluates lazy dependencies even for unsupported Darwin cross-builds.
     if (!builtin.target.os.tag.isDarwin() and
         self.config.target.result.os.tag.isDarwin())
     {
@@ -988,10 +977,6 @@ pub fn addSimd(
             "-DSIMDUTF_NO_LIBCXX",
         );
 
-        // Only our own Zig code calls the ghostty_simd_* functions, so they
-        // must not be exported from libghostty-vt. Its version script can't
-        // hide them because they match its ghostty_* pattern, and it doesn't
-        // apply to Mach-O.
         try flags.append(b.allocator, "-fvisibility=hidden");
 
         // Disable ubsan for Windows C/C++ objects to avoid undefined
