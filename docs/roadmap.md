@@ -25,8 +25,10 @@ This is the single plan for this repository: all current and future work, and th
 
 XTTY `6112c09` pins `e6ff6f2838`. The macOS and Linux tests passed and all 138 reply and key cases agreed on aarch64 and emulated x86_64. The harness does not compare frames, mouse, clipboard or applications.
 
-1. **Qualify platform removal** at `aaa5b41fb2` on `lane/windows-build`. Check both Linux profiles, then XTTY tests on macOS and both Linux architectures and `scripts/qualify.sh` on each Linux architecture before updating the pin.
-2. **Rest of wave 2**, one commit per cut: sentry and breakpad; the inspector with dcimgui; the stock themes; then DB5D and DB4. Keep rust_fontconfig until DB4 lands.
+1. **Qualify DB1** on `lane/inspector` at `8d6f955aaf` with XTTY `lane/engine-platform` at `370147e`. This includes `lane/windows-build` and `lane/crash`. The build accepts macOS and Linux only. The candidate removes the Windows, FreeBSD, browser and iOS build paths, Sentry and Breakpad, the bundled theme collection and the inspector with ImGui. Black Phosphor, local logging and the reader for existing crash reports remain. The Swift bridge action tags change together with their consumer. Engine ABI v6 is unchanged.
+   - Run `zig build test -Demit-macos-app=false` on macOS. On Alpine aarch64 run `zig build test -Dapp-runtime=wayland -Drenderer=software` and `zig build -Dapp-runtime=wayland -Drenderer=opengl -Doptimize=ReleaseFast` with the packages below. Check `+crash-report` against an empty directory and a file under `$XDG_STATE_HOME/ghostty/crash`.
+   - XTTY dropped `-Dsentry=false`. Only the frozen oracle takes `-Demit-themes=false`. Run `make engine test` on macOS and `sh scripts/test-linux.sh ARCH` and `sh scripts/qualify.sh ARCH` for aarch64 and x86_64. Merge Ghostty first and preserve the exact XTTY pin.
+2. **Rest of wave 2** includes remaining Windows runtime code, DB5D and DB4. Keep rust_fontconfig until DB4 lands.
 3. **XTTY's no-C closure** (XT6) can run at the same time, one library at a time, each judged by `make qualify`. Put frames into the comparison before the font libraries change.
 4. **Wave 3** as in **Sequence**, then DB6 and DB7, with a 24-hour soak for each release target.
 
