@@ -14,14 +14,11 @@
 
 # Config/build files - always LF
 *.zon text eol=lf
-*.nix text eol=lf
 *.md text eol=lf
 *.json text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
 *.toml text eol=lf
-CMakeLists.txt text eol=lf
-*.cmake text eol=lf
 Makefile text eol=lf
 
 # Text data files - always LF (embedded in Zig, parsed with \n split)
@@ -42,8 +39,6 @@ Makefile text eol=lf
 #--------------------------------------------------------------------
 # Linguist
 #--------------------------------------------------------------------
-deps/libghostty-vt.txt linguist-generated=true
-deps/libghostty-vt-third-party.json linguist-generated=true
 vendor/** linguist-vendored
 website/** linguist-documentation
 pkg/breakpad/vendor/** linguist-vendored

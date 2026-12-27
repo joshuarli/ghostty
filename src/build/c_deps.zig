@@ -5,7 +5,6 @@ const Config = @import("Config.zig");
 
 pub const CDeps = enum {
     @"ghostty-h",
-    @"ghostty-vt-h",
 };
 
 const Key = struct {
@@ -68,14 +67,6 @@ pub fn add(b: *std.Build, dep: CDeps, module: *std.Build.Module, config: *const 
             if (target.result.os.tag == .windows) return;
             break :link_libc true;
         },
-
-        // `ghostty/vt.h` needs nothing beyond stdint.h, stddef.h,
-        // stdbool.h and limits.h, which the compiler provides, so it
-        // translates for every target. Link libc only if the module
-        // already does. Turning libc on would also change the module
-        // itself. On wasm32-wasi, for example, it switches `std.posix` to
-        // the libc definitions and breaks the build.
-        .@"ghostty-vt-h" => module.link_libc orelse false,
     };
 
     const key: Key = .{
@@ -94,8 +85,6 @@ pub fn add(b: *std.Build, dep: CDeps, module: *std.Build.Module, config: *const 
                         .path = switch (dep) {
                             // Verify our internal libghostty header.
                             .@"ghostty-h" => "ghostty.h",
-                            // Verify our libghostty-vt header.
-                            .@"ghostty-vt-h" => "ghostty/vt.h",
                         },
                     }},
                 },

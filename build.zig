@@ -8,13 +8,6 @@ const c_deps = @import("src/build/c_deps.zig");
 /// App version from build.zig.zon.
 const app_zon_version = @import("build.zig.zon").version;
 
-/// The libghostty-vt version, released separately from the app with
-/// `vt-X.Y.Z` tags. See `Config.libVersion` for how builds use it.
-///
-/// CMakeLists.txt and CI read this line with a regular expression, so
-/// keep it on one line in this form.
-const lib_version = "1.1.1-dev";
-
 /// Minimum required zig version.
 const minimum_zig_version = @import("build.zig.zon").minimum_zig_version;
 
@@ -28,12 +21,10 @@ pub fn build(b: *std.Build) !void {
     // you can read `src/build/Config.zig`.
 
     // Source tarballs have no git history, so they carry their version
-    // in a VERSION (app) or LIB_VERSION (libghostty-vt) file.
+    // in a VERSION file.
     const config = try buildpkg.Config.init(b, .{
         .app = app_zon_version,
         .app_file = readVersionFile(b, "VERSION"),
-        .lib = lib_version,
-        .lib_file = readVersionFile(b, "LIB_VERSION"),
     });
     const test_filters = b.option(
         [][]const u8,
@@ -69,9 +60,8 @@ pub fn build(b: *std.Build) !void {
     // Ghostty dependencies used by many artifacts.
     const deps = try buildpkg.SharedDeps.init(b, &config);
 
-    // The modules exported for Zig consumers of libghostty. If you're
-    // writing a Zig program that uses libghostty, read this file.
-    const mod = try buildpkg.GhosttyZig.init(
+    // The terminal core as a module of its own, for the fuzzers.
+    const vt = try buildpkg.GhosttyZig.init(
         b,
         &config,
         &deps,
@@ -87,23 +77,11 @@ pub fn build(b: *std.Build) !void {
     const test_step = b.step("test", "Run tests");
     const test_lib_vt_step = b.step(
         "test-lib-vt",
-        "Run libghostty-vt tests",
+        "Run the terminal core's tests",
     );
     const test_lib_vt_build_step = b.step(
         "test-lib-vt-build",
-        "Build libghostty-vt tests without running them (compile check)",
-    );
-    const test_lib_vt_schema_step = b.step(
-        "test-lib-vt-schema",
-        "Validate the libghostty-vt ABI type manifest",
-    );
-    const test_lib_vt_abi_step = b.step(
-        "test-lib-vt-abi",
-        "Fail if libghostty-vt changed its ABI in a way that is not an addition",
-    );
-    const update_lib_vt_abi_step = b.step(
-        "update-lib-vt-abi",
-        "Record the libghostty-vt ABI of the current target in src/terminal/c/abi",
+        "Build the terminal core's tests without running them",
     );
     const test_valgrind_step = b.step(
         "test-valgrind",
@@ -111,12 +89,8 @@ pub fn build(b: *std.Build) !void {
     );
 
     // Ghostty resources like terminfo, shell integration, themes, etc.
-    // Only the app uses them, so a libghostty-vt build skips them, which
-    // also keeps it from downloading the themes package. This is null only
-    // when emit_lib_vt is set without emit_exe, and every use below is in
-    // an app-only branch.
-    const resources: ?buildpkg.GhosttyResources = if (config.emit_lib_vt and
-        !config.emit_exe)
+    // Only the app uses them, so a build as a dependency skips them.
+    const resources: ?buildpkg.GhosttyResources = if (config.is_dep)
         null
     else
         try buildpkg.GhosttyResources.init(b, &config, &deps);
@@ -128,13 +102,10 @@ pub fn build(b: *std.Build) !void {
     const docs = try buildpkg.GhosttyDocs.init(b, &deps);
     if (config.emit_docs) {
         docs.install();
-    } else if (config.target.result.os.tag.isDarwin() and
-        !config.emit_lib_vt)
-    {
+    } else if (config.target.result.os.tag.isDarwin() and !config.is_dep) {
         // If we aren't emitting docs we need to emit a placeholder so
         // our macOS xcodeproject builds since it expects the `share/man`
-        // directory to exist to copy into the app bundle. A libghostty-vt
-        // build has no app bundle, so it doesn't need one.
+        // directory to exist to copy into the app bundle.
         docs.installDummy(b.getInstallStep());
     }
 
@@ -156,117 +127,6 @@ pub fn build(b: *std.Build) !void {
         const check_step = b.step("distcheck", "Install and validate the dist tarball");
         check_step.dependOn(dist.check_step);
         check_step.dependOn(dist.install_step);
-        // Only libghostty-vt builds (-Demit-lib-vt) have this step.
-        if (dist.deps_install_step) |deps_install| {
-            const deps_step = b.step(
-                "dist-deps",
-                "Build the libghostty-vt dependency tarball for offline builds (needs network)",
-            );
-            deps_step.dependOn(deps_install);
-        }
-    }
-
-    // libghostty-vt
-    //
-    // The libraries are always defined so that steps like test-lib-vt can
-    // use them, but they are only installed by a libghostty-vt build or
-    // when Ghostty is a dependency. A dependency must install them so
-    // that dep.artifact("ghostty-vt") and friends can find them. App
-    // builds install none of it, so they don't ship a stray C library.
-    const install_lib_vt = config.emit_lib_vt or config.is_dep;
-    const native_freestanding = config.target.result.os.tag == .freestanding and
-        !config.target.result.cpu.arch.isWasm();
-    const libghostty_vt_shared: ?buildpkg.GhosttyLibVt = shared: {
-        if (config.target.result.cpu.arch.isWasm()) {
-            break :shared try buildpkg.GhosttyLibVt.initWasm(
-                b,
-                &mod,
-            );
-        }
-        if (native_freestanding) break :shared null;
-
-        // The MSVC DLL needs extra CRT link inputs on its root module,
-        // which would otherwise leak into the static library (and its
-        // consumers) since they share the same module.
-        const shared_mod = if (config.target.result.os.tag == .windows and
-            config.target.result.abi == .msvc)
-            try buildpkg.GhosttyZig.initUnnamed(b, &config, &deps)
-        else
-            mod;
-
-        break :shared try buildpkg.GhosttyLibVt.initShared(
-            b,
-            &shared_mod,
-            config.is_dep,
-        );
-    };
-    if (libghostty_vt_shared) |shared| {
-        if (install_lib_vt) shared.install(b.getInstallStep());
-
-        const type_schema_test = b.addSystemCommand(&.{"python3"});
-        type_schema_test.addFileArg(b.path("src/terminal/c/types-schema-verify.py"));
-        type_schema_test.addFileArg(b.path("src/terminal/c/types.schema.json"));
-        type_schema_test.addFileArg(shared.output);
-        test_lib_vt_schema_step.dependOn(&type_schema_test.step);
-
-        shared.addAbiCheck(b, config.target.result, test_lib_vt_abi_step, update_lib_vt_abi_step);
-    } else {
-        _ = b.addFail("cannot execute the ABI manifest for a native freestanding target");
-    }
-
-    // The packages libghostty-vt uses, for gen-lib-vt-deps.sh. Defined
-    // only for library builds so app builds skip reading every package's
-    // build.zig.zon.
-    if (config.emit_lib_vt) _ = try buildpkg.LibVtPackages.init(b, mod.vt_c);
-
-    // libghostty-vt static lib
-    const libghostty_vt_static = try buildpkg.GhosttyLibVt.initStatic(
-        b,
-        &mod,
-    );
-    if (config.is_dep) {
-        // If we're a dependency, we need to install everything as-is
-        // so that dep.artifact("ghostty-vt-static") works.
-        libghostty_vt_static.install(b.getInstallStep());
-    } else if (install_lib_vt) {
-        // If we're not a dependency, we rename the static lib to
-        // be idiomatic. On Windows, we use a distinct name to avoid
-        // colliding with the DLL import library (ghostty-vt.lib).
-        const static_lib_name = if (config.target.result.os.tag == .windows)
-            "ghostty-vt-static.lib"
-        else
-            "libghostty-vt.a";
-        b.getInstallStep().dependOn(&b.addInstallLibFile(
-            libghostty_vt_static.output,
-            static_lib_name,
-        ).step);
-
-        if (native_freestanding) {
-            b.getInstallStep().dependOn(&b.addInstallDirectory(.{
-                .source_dir = b.path("include/ghostty"),
-                .install_dir = .header,
-                .install_subdir = "ghostty",
-                .include_extensions = &.{".h"},
-            }).step);
-        }
-    }
-
-    // libghostty-vt xcframework (Apple only, universal binary).
-    // Only when building on macOS (not cross-compiling) since
-    // xcodebuild is required.
-    if (config.emit_lib_vt and
-        config.emit_xcframework and
-        builtin.target.os.tag.isDarwin() and
-        config.target.result.os.tag.isDarwin())
-    {
-        const apple_libs = try buildpkg.GhosttyLibVt.initStaticAppleUniversal(
-            b,
-            &config,
-            &deps,
-            &mod,
-        );
-        const xcframework = buildpkg.GhosttyLibVt.xcframework(&apple_libs, b);
-        b.getInstallStep().dependOn(xcframework.step);
     }
 
     // Helpgen
@@ -285,7 +145,7 @@ pub fn build(b: *std.Build) !void {
             exe.install();
             if (resources) |v| v.install();
         }
-    } else if (!config.emit_lib_vt) {
+    } else if (!config.is_dep) {
         // The macOS Ghostty Library
         //
         // This is NOT libghostty (even though its named that for historical
@@ -309,9 +169,8 @@ pub fn build(b: *std.Build) !void {
     }
 
     // macOS only artifacts. These will error if they're initialized for
-    // other targets. In lib-vt mode emit_xcframework controls the lib-vt
-    // xcframework above, not this one.
-    if (!config.emit_lib_vt and config.target.result.os.tag.isDarwin() and
+    // other targets.
+    if (!config.is_dep and config.target.result.os.tag.isDarwin() and
         (config.emit_xcframework or config.emit_macos_app))
     {
         // Ghostty xcframework
@@ -367,7 +226,7 @@ pub fn build(b: *std.Build) !void {
 
         // On macOS we can run the macOS app. For "run" we always force
         // a native-only build so that we can run as quickly as possible.
-        if (!config.emit_lib_vt and
+        if (!config.is_dep and
             config.target.result.os.tag.isDarwin() and
             (config.emit_xcframework or config.emit_macos_app))
         {
@@ -424,118 +283,18 @@ pub fn build(b: *std.Build) !void {
 
     // Zig module tests
     {
-        const mod_vt_test = b.addTest(.{
+        const vt_test = b.addTest(.{
             .name = "ghostty-vt-test",
-            .root_module = mod.vt,
+            .root_module = vt,
             .filters = test_filters,
             .test_runner = test_runner,
         });
-        try c_deps.add(b, .@"ghostty-vt-h", mod_vt_test.root_module, &config, .{});
-        addShardedTestRuns(b, &config, mod_vt_test, test_lib_vt_step, test_shards);
-
-        const mod_vt_c_test = b.addTest(.{
-            .name = "ghostty-vt-c-test",
-            .root_module = try buildpkg.GhosttyZig.initVtCTest(b, &config, &deps),
-            .filters = test_filters,
-            .test_runner = test_runner,
-        });
-        addShardedTestRuns(b, &config, mod_vt_c_test, test_lib_vt_step, test_shards);
-
-        // The committed version.h, the symbol version nodes in
-        // ghostty-vt.map and the version in the nix package must all match
-        // lib_version, so a version bump has to update them together. The
-        // test embeds these files, so they are all copied into one
-        // directory.
-        const version_test = version_test: {
-            const wf = b.addWriteFiles();
-            const root = wf.addCopyFile(
-                b.path("src/terminal/c/version_test.zig"),
-                "version_test.zig",
-            );
-            _ = wf.addCopyFile(
-                b.path("include/ghostty/vt/version.h"),
-                "version.h",
-            );
-            _ = wf.addCopyFile(
-                b.path("src/terminal/c/ghostty-vt.map"),
-                "ghostty-vt.map",
-            );
-            _ = wf.addCopyFile(
-                b.path("nix/libghostty-vt.nix"),
-                "libghostty-vt.nix",
-            );
-            const opts = b.addOptions();
-            opts.addOption(std.SemanticVersion, "lib_version", config.lib_version);
-            const test_mod = b.createModule(.{
-                .root_source_file = root,
-                .target = b.graph.host,
-                .optimize = .debug,
-            });
-            test_mod.addOptions("lib_version", opts);
-            break :version_test b.addTest(.{
-                .name = "ghostty-vt-version-test",
-                .root_module = test_mod,
-                .filters = test_filters,
-            });
-        };
-        test_lib_vt_step.dependOn(&b.addRunArtifact(version_test).step);
-
-        // The public headers must compile without warnings in every
-        // language standard we support, so compile a file that includes
-        // vt.h once per standard with strict warnings as errors.
-        {
-            const wf = b.addWriteFiles();
-            const c_src = wf.add("vt_h_test.c", "#include <ghostty/vt.h>\n");
-            const cpp_src = wf.add("vt_h_test.cpp", "#include <ghostty/vt.h>\n");
-            const warnings: []const []const u8 = &.{
-                "-Wall",
-                "-Wextra",
-                "-Wpedantic",
-                "-Werror",
-            };
-            const Case = struct { std: []const u8, src: std.Build.LazyPath };
-            const cases: []const Case = &.{
-                .{ .std = "c11", .src = c_src },
-                .{ .std = "c23", .src = c_src },
-                .{ .std = "c++17", .src = cpp_src },
-            };
-            for (cases) |case| {
-                const flags = std.mem.concat(b.allocator, []const u8, &.{
-                    &.{b.fmt("-std={s}", .{case.std})},
-                    warnings,
-                }) catch @panic("OOM");
-                const obj_mod = b.createModule(.{
-                    .target = b.graph.host,
-                    .optimize = .debug,
-                    .link_libc = true,
-                    .link_libcpp = std.mem.startsWith(u8, case.std, "c++"),
-                });
-                obj_mod.addIncludePath(b.path("include"));
-                obj_mod.addCSourceFile(.{ .file = case.src, .flags = flags });
-                const obj = b.addObject(.{
-                    .name = b.fmt("vt-h-{s}", .{case.std}),
-                    .root_module = obj_mod,
-                });
-                test_lib_vt_step.dependOn(&obj.step);
-            }
-        }
-
-        if (config.emit_test_exe) {
-            // With -Demit-test-exe, test-lib-vt-build builds only the C API
-            // test binary and installs it to zig-out/bin, so it can run on
-            // another machine. CI uses this to run it in a FreeBSD VM. The
-            // C API binary already runs every test in the Zig one, and
-            // compiling both at once can run a CI runner out of memory.
-            const install = b.addInstallArtifact(mod_vt_c_test, .{});
-            test_lib_vt_build_step.dependOn(&install.step);
-        } else {
-            test_lib_vt_build_step.dependOn(&mod_vt_test.step);
-            test_lib_vt_build_step.dependOn(&mod_vt_c_test.step);
-        }
+        addShardedTestRuns(b, &config, vt_test, test_lib_vt_step, test_shards);
+        test_lib_vt_build_step.dependOn(&vt_test.step);
     }
 
-    // Tests (skip when building libghostty-vt)
-    if (!config.emit_lib_vt) {
+    // Tests
+    if (!config.is_dep) {
         // Full unit tests, built twice.
         //
         // ghostty-test is the normal test binary. It is built with Zig's
@@ -566,10 +325,6 @@ pub fn build(b: *std.Build) !void {
             });
             _ = try deps.add(test_exe_ptr.*);
             try c_deps.add(b, .@"ghostty-h", test_exe_ptr.*.root_module, &config, .{
-                .target = config.baselineTarget(b.graph.io),
-                .optimize = .Debug,
-            });
-            try c_deps.add(b, .@"ghostty-vt-h", test_exe_ptr.*.root_module, &config, .{
                 .target = config.baselineTarget(b.graph.io),
                 .optimize = .Debug,
             });
