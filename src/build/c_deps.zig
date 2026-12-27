@@ -64,7 +64,6 @@ pub fn add(b: *std.Build, dep: CDeps, module: *std.Build.Module, config: *const 
         // targets don't have one.
         .@"ghostty-h" => link_libc: {
             if (target.result.cpu.arch.isWasm()) return;
-            if (target.result.os.tag == .windows) return;
             break :link_libc true;
         },
     };

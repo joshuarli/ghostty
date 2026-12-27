@@ -42,18 +42,6 @@ pub fn init(b: *std.Build, cfg: *const Config, deps: *const SharedDeps) !Ghostty
     // Add patchelf step if that option is specified.
     _ = cfg.addPatchElf(exe, &install_step.step);
 
-    // OS-specific
-    switch (cfg.target.result.os.tag) {
-        .windows => {
-            exe.subsystem = .windows;
-            exe.root_module.addWin32ResourceFile(.{
-                .file = b.path("dist/windows/ghostty.rc"),
-            });
-        },
-
-        else => {},
-    }
-
     return .{
         .exe = exe,
         .install_step = install_step,

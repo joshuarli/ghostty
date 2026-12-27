@@ -99,19 +99,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
             );
         }
 
-        // On Windows, default to the MSVC ABI so that produced COFF
-        // objects (including compiler_rt) are compatible with the MSVC
-        // linker. Zig defaults to the GNU ABI which produces objects
-        // with invalid COMDAT sections that MSVC rejects (LNK1143).
-        // Only override when no explicit ABI was requested.
-        if (result.result.os.tag == .windows and
-            result.query.abi == null)
-        {
-            var query = result.query;
-            query.abi = .msvc;
-            result = b.resolveTargetQuery(query);
-        }
-
         // On wasm, default to enabling the simd128 feature. Every
         // browser engine has supported it since 2023 or earlier
         // (Chrome 91, Firefox 89, Safari 16.4) and it is a large
@@ -470,13 +457,7 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
         bool,
         "emit-terminfo",
         "Install Ghostty terminfo source file",
-    ) orelse switch (target.result.os.tag) {
-        .windows => true,
-        else => switch (optimize) {
-            .debug => true,
-            .safe, .fast, .small => false,
-        },
-    };
+    ) orelse (optimize == .debug);
 
     config.emit_termcap = b.option(
         bool,
@@ -491,16 +472,7 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
         bool,
         "emit-themes",
         "Install bundled iTerm2-Color-Schemes Ghostty themes",
-    ) orelse switch (target.result.os.tag) {
-        // There is no Windows app to install themes for, and asking for the
-        // themes package downloads and unpacks it on every build, whichever
-        // steps were requested. Some theme names (e.g. ones with a colon)
-        // aren't valid Windows file names, so unpacking it there fails and
-        // takes builds that never use the themes, such as
-        // `zig build test-lib-vt`, down with it.
-        .windows => false,
-        else => true,
-    };
+    ) orelse true;
 
     config.emit_webdata = b.option(
         bool,
