@@ -64,12 +64,6 @@
             .hash = "zig_objc-0.0.0-Ir_Sp_4tAQDXtPi51nW_jD9LOEzBvU9lofwO9Pzi6IB4",
             .lazy = true,
         },
-        .zig_js = .{
-            // mitchellh/zig-js
-            .url = "https://deps.files.ghostty.org/zig_js-3c23860e47fdcdc5af805efb7fd0bdac5fd3e9bc.tar.gz",
-            .hash = "zig_js-0.0.0-rjCAV7-GAADvMTBL7lPMuvDk7xgS9PCMIZWiOUXLZSlj",
-            .lazy = true,
-        },
         .uucode = .{
             // jacobsandlund/uucode
             //

@@ -1,8 +1,6 @@
 const std = @import("std");
 
 pub const Backend = enum {
-    const WasmTarget = @import("../os/wasm/target.zig").Target;
-
     /// FreeType for font rendering with no font discovery enabled.
     freetype,
 
@@ -30,24 +28,10 @@ pub const Backend = enum {
     /// CoreText for font discovery and rendering, no shaping.
     coretext_noshape,
 
-    /// Use the browser font system and the Canvas API (wasm). This limits
-    /// the available fonts to browser fonts (anything Canvas natively
-    /// supports).
-    web_canvas,
-
     /// Returns the default backend for a build environment. This is
     /// meant to be called at comptime by the build.zig script. To get the
     /// backend look at build_options.
-    pub fn default(
-        target: std.Target,
-        wasm_target: WasmTarget,
-    ) Backend {
-        if (target.cpu.arch == .wasm32) {
-            return switch (wasm_target) {
-                .browser => .web_canvas,
-            };
-        }
-
+    pub fn default(target: std.Target) Backend {
         if (target.os.tag == .windows) {
             // Avoid fontconfig on Windows because its libxml2 dependency
             // may not unpack due to symlinks. Use the FreeType-based
@@ -77,7 +61,6 @@ pub const Backend = enum {
             .coretext,
             .coretext_harfbuzz,
             .coretext_noshape,
-            .web_canvas,
             => false,
         };
     }
@@ -94,7 +77,6 @@ pub const Backend = enum {
             .freetype_windows,
             .fontconfig_freetype,
             .rust_fontconfig_freetype,
-            .web_canvas,
             => false,
         };
     }
@@ -110,7 +92,6 @@ pub const Backend = enum {
             .coretext_freetype,
             .coretext_harfbuzz,
             .coretext_noshape,
-            .web_canvas,
             => false,
         };
     }
@@ -131,7 +112,6 @@ pub const Backend = enum {
 
             .coretext,
             .coretext_noshape,
-            .web_canvas,
             => false,
         };
     }

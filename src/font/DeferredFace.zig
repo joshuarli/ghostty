@@ -33,10 +33,6 @@ ct: if (font.Discover == font.discovery.CoreText) ?CoreText else void =
 win: if (options.backend == .freetype_windows) ?Windows else void =
     if (options.backend == .freetype_windows) null else {},
 
-/// Canvas
-wc: if (options.backend == .web_canvas) ?WebCanvas else void =
-    if (options.backend == .web_canvas) null else {},
-
 /// Fontconfig specific data. This is only present if building with fontconfig.
 pub const Fontconfig = struct {
     /// The pattern for this font. This must be the "render prepared" pattern.
@@ -139,30 +135,12 @@ pub const CoreText = struct {
     }
 };
 
-/// WebCanvas specific data. This is only present when building with canvas.
-pub const WebCanvas = struct {
-    /// The allocator to use for fonts
-    alloc: Allocator,
-
-    /// The string to use for the "font" attribute for the canvas
-    font_str: [:0]const u8,
-
-    /// The presentation for this font.
-    presentation: Presentation,
-
-    pub fn deinit(self: *WebCanvas) void {
-        self.alloc.free(self.font_str);
-        self.* = undefined;
-    }
-};
-
 pub fn deinit(self: *DeferredFace) void {
     switch (options.backend) {
         .fontconfig_freetype => if (self.fc) |*fc| fc.deinit(),
         .freetype => {},
         .freetype_windows => if (self.win) |*w| w.deinit(),
         .rust_fontconfig_freetype => if (self.rfc) |*r| r.deinit(),
-        .web_canvas => if (self.wc) |*wc| wc.deinit(),
         .coretext,
         .coretext_freetype,
         .coretext_harfbuzz,
@@ -197,7 +175,6 @@ pub fn familyName(self: DeferredFace, buf: []u8) ![]const u8 {
             };
         },
 
-        .web_canvas => if (self.wc) |wc| return wc.font_str,
     }
 
     return "";
@@ -233,7 +210,6 @@ pub fn name(self: DeferredFace, buf: []u8) ![]const u8 {
             };
         },
 
-        .web_canvas => if (self.wc) |wc| return wc.font_str,
     }
 
     return "";
@@ -251,7 +227,6 @@ pub fn load(
         .rust_fontconfig_freetype => try self.loadRustFontconfig(lib, opts),
         .coretext, .coretext_harfbuzz, .coretext_noshape => try self.loadCoreText(lib, opts),
         .coretext_freetype => try self.loadCoreTextFreetype(lib, opts),
-        .web_canvas => try self.loadWebCanvas(opts),
 
         // Unreachable because we must be already loaded or have the
         // proper configuration for one of the other deferred mechanisms.
@@ -359,14 +334,6 @@ fn loadCoreTextFreetype(
     return face;
 }
 
-fn loadWebCanvas(
-    self: *DeferredFace,
-    opts: font.face.Options,
-) !Face {
-    const wc = self.wc.?;
-    return try .initNamed(wc.alloc, wc.font_str, opts, wc.presentation);
-}
-
 /// Returns true if this face can satisfy the given codepoint and
 /// presentation. If presentation is null, then it just checks if the
 /// codepoint is present at all.
@@ -448,33 +415,6 @@ pub fn hasCodepoint(self: DeferredFace, cp: u32, p: ?Presentation) bool {
             }
         },
 
-        // Canvas always has the codepoint because we have no way of
-        // really checking and we let the browser handle it.
-        .web_canvas => if (self.wc) |wc| {
-            // Fast-path if we have a specific presentation and we
-            // don't match, then it is definitely not this face.
-            if (p) |desired| if (wc.presentation != desired) return false;
-
-            // Slow-path: we initialize the font, render it, and check
-            // if it works and the presentation matches.
-            var face = Face.initNamed(
-                wc.alloc,
-                wc.font_str,
-                .{ .points = 12 },
-                wc.presentation,
-            ) catch |err| {
-                log.warn("failed to init face for codepoint check " ++
-                    "face={s} err={}", .{
-                    wc.font_str,
-                    err,
-                });
-
-                return false;
-            };
-            defer face.deinit();
-            return face.glyphIndex(cp) != null;
-        },
-
         .freetype => {},
     }
 
@@ -482,52 +422,6 @@ pub fn hasCodepoint(self: DeferredFace, cp: u32, p: ?Presentation) bool {
     // if we're not using a discovery mechanism, the face MUST be loaded.
     unreachable;
 }
-
-/// The wasm-compatible API.
-pub const Wasm = struct {
-    const wasm = @import("../os/wasm.zig");
-    const alloc = wasm.alloc;
-
-    export fn deferred_face_new(ptr: [*]const u8, len: usize, presentation: u16) ?*DeferredFace {
-        return deferred_face_new_(ptr, len, presentation) catch |err| {
-            log.warn("error creating deferred face err={}", .{err});
-            return null;
-        };
-    }
-
-    fn deferred_face_new_(ptr: [*]const u8, len: usize, presentation: u16) !*DeferredFace {
-        const font_str = try alloc.dupeSentinel(u8, ptr[0..len], 0);
-        errdefer alloc.free(font_str);
-
-        var face: DeferredFace = .{
-            .wc = .{
-                .alloc = alloc,
-                .font_str = font_str,
-                .presentation = @fromBackingInt(presentation),
-            },
-        };
-        errdefer face.deinit();
-
-        const result = try alloc.create(DeferredFace);
-        errdefer alloc.destroy(result);
-        result.* = face;
-        return result;
-    }
-
-    export fn deferred_face_free(ptr: ?*DeferredFace) void {
-        if (ptr) |v| {
-            v.deinit();
-            alloc.destroy(v);
-        }
-    }
-
-    export fn deferred_face_load(self: *DeferredFace, pts: f32) void {
-        self.load(.{}, .{ .points = pts }) catch |err| {
-            log.warn("error loading deferred face err={}", .{err});
-            return;
-        };
-    }
-};
 
 test "fontconfig" {
     if (options.backend != .fontconfig_freetype) return error.SkipZigTest;

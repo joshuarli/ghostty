@@ -447,21 +447,6 @@ pub fn add(
         &static_libs,
     );
 
-    // Wasm we do manually since it is such a different build.
-    if (step.rootModuleTarget().cpu.arch == .wasm32) {
-        if (b.lazyDependency("zig_js", .{
-            .target = target,
-            .optimize = optimize,
-        })) |js_dep| {
-            step.root_module.addImport(
-                "zig-js",
-                js_dep.module("zig-js"),
-            );
-        }
-
-        return static_libs;
-    }
-
     // On Linux, we need to add a couple common library paths that aren't
     // on the standard search list. i.e. GTK is often in /usr/lib/x86_64-linux-gnu
     // on x86_64.

@@ -11,7 +11,6 @@ const Key = struct {
     dep: CDeps,
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
-    link_libc: bool,
 };
 
 const Value = *std.Build.Module;
@@ -25,7 +24,6 @@ const Context = struct {
         h.update(std.mem.asBytes(&key.target.result.os.tag));
         h.update(std.mem.asBytes(&key.target.result.abi));
         h.update(std.mem.asBytes(&key.optimize));
-        h.update(std.mem.asBytes(&key.link_libc));
         return h.final();
     }
 
@@ -35,8 +33,7 @@ const Context = struct {
             a.target.result.cpu.features.eql(b.target.result.cpu.features) and
             a.target.result.os.tag == b.target.result.os.tag and
             a.target.result.abi == b.target.result.abi and
-            a.optimize == b.optimize and
-            a.link_libc == b.link_libc;
+            a.optimize == b.optimize;
     }
 };
 
@@ -59,20 +56,10 @@ pub fn add(b: *std.Build, dep: CDeps, module: *std.Build.Module, config: *const 
     const target = options.target orelse module.resolved_target orelse config.target;
     const optimize = options.optimize orelse module.optimize orelse config.optimize;
 
-    const link_libc = switch (dep) {
-        // `ghostty.h` includes `<sys/types.h>`, which needs libc, and these
-        // targets don't have one.
-        .@"ghostty-h" => link_libc: {
-            if (target.result.cpu.arch.isWasm()) return;
-            break :link_libc true;
-        },
-    };
-
     const key: Key = .{
         .dep = dep,
         .target = target,
         .optimize = optimize,
-        .link_libc = link_libc,
     };
 
     const value = modules.get(key) orelse value: {
@@ -90,7 +77,7 @@ pub fn add(b: *std.Build, dep: CDeps, module: *std.Build.Module, config: *const 
             },
             .target = target,
             .optimize = optimize,
-            .link_libc = link_libc,
+            .link_libc = true,
             .system_include_paths = &.{b.path("include")},
         });
         const value = translated.mod;

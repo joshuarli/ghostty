@@ -324,20 +324,10 @@ const std_capacity = pagepkg.std_capacity;
 /// The byte size required for a standard page.
 const std_size = Page.layout(std_capacity).total_size;
 
-/// True when the page pool is the wasm page pool, which recycles items
-/// through a free list shared by the whole module instance instead of
-/// dying with the pool.
-///
-/// Test builds use the native pool even on wasm so that pool memory goes
-/// through the testing allocator and participates in leak detection.
-const wasm_page_pool = builtin.target.cpu.arch.isWasm() and !builtin.is_test;
-
 /// The memory pool we use for page memory buffers. We use a separate pool
 /// so we can allocate these with a page allocator. We have to use a page
 /// allocator because we need memory that is zero-initialized and page-aligned.
-const PagePool = if (wasm_page_pool)
-    datastruct.WasmPagePool([std_size]u8)
-else untouched: {
+const PagePool = untouched: {
     // Untouched pools never read/write to the items so that we can
     // use demand-paging on operating systems that support it. This makes
     // it so that an idle item in the pool costs no physical memory,
@@ -961,15 +951,6 @@ fn releasePages(pool: *MemoryPool, list: List) void {
 fn releasePoolPage(pool: *MemoryPool, page: *const Page) void {
     const item: *align(std.heap.page_size_min) [std_size]u8 =
         @ptrCast(@alignCast(page.memory.ptr));
-
-    // The wasm pool's items are shared by every pool in the module and
-    // never return to the allocator, so they go back to the free list
-    // zeroed for reuse (mirroring destroyNodeExt).
-    if (comptime wasm_page_pool) {
-        _ = terminal_mem.decommit(.zero, item, page.memory.len);
-        pool.pages.destroy(item);
-        return;
-    }
 
     pool.pages.release(item);
 }
@@ -6052,12 +6033,9 @@ fn destroyNodeExt(
             // unbounded free list reads as resident memory the size of
             // every pooled page the list ever held at once.
             reuse: {
-                // The wasm pool has no way to give an item back.
-                if (comptime !wasm_page_pool) {
-                    if (pool.pages.freeCount() >= page_preheat) {
-                        pool.pages.release(item);
-                        break :reuse;
-                    }
+                if (pool.pages.freeCount() >= page_preheat) {
+                    pool.pages.release(item);
+                    break :reuse;
                 }
 
                 // Reset the memory to zero so it can be reused. Unless

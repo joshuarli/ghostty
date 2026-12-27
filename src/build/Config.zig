@@ -10,7 +10,6 @@ const FontBackend = @import("../font/backend.zig").Backend;
 const RendererBackend = @import("../renderer/backend.zig").Backend;
 const TerminalBuildOptions = @import("../terminal/build_options.zig").Options;
 const XCFrameworkTarget = @import("xcframework.zig").Target;
-const WasmTarget = @import("../os/wasm/target.zig").Target;
 const expandPath = @import("../os/path.zig").expand;
 
 const GitVersion = @import("GitVersion.zig");
@@ -19,7 +18,6 @@ const GitVersion = @import("GitVersion.zig");
 optimize: std.lang.Optimize,
 target: std.Build.ResolvedTarget,
 xcframework_target: XCFrameworkTarget = .universal,
-wasm_target: WasmTarget,
 
 /// Comptime interfaces
 app_runtime: ApprtRuntime = .none,
@@ -30,7 +28,6 @@ font_backend: FontBackend = .freetype,
 inspector: bool = true,
 sentry: bool = true,
 simd: bool = true,
-wasm_shared: bool = true,
 
 /// Ghostty exe properties
 exe_entrypoint: ExeEntrypoint = .ghostty,
@@ -121,10 +118,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     // but we may want to make this more sophisticated in the future.
     const system_package = b.graph.system_package_mode;
 
-    // This specifies our target wasm runtime. For now only one semi-usable
-    // one exists so this is hardcoded.
-    const wasm_target: WasmTarget = .browser;
-
     // Grab the environment from build state
     const env = &b.graph.environ_map;
 
@@ -132,7 +125,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     var config: Config = .{
         .optimize = optimize,
         .target = target,
-        .wasm_target = wasm_target,
         .is_dep = is_dep,
         .env = env,
     };
@@ -162,7 +154,7 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     ) orelse if (config.app_runtime == .host and target.result.os.tag == .linux)
         .freetype
     else
-        FontBackend.default(target.result, wasm_target);
+        FontBackend.default(target.result);
 
     config.renderer = b.option(
         RendererBackend,
@@ -171,7 +163,7 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     ) orelse if (config.app_runtime == .host and target.result.os.tag == .linux)
         .software
     else
-        RendererBackend.default(target.result, wasm_target);
+        RendererBackend.default(target.result);
 
     config.inspector = b.option(
         bool,
@@ -630,8 +622,6 @@ pub fn addOptions(self: *const Config, step: *std.Build.Step.Options) !void {
     step.addOption(FontBackend, "font_backend", self.font_backend);
     step.addOption(RendererBackend, "renderer", self.renderer);
     step.addOption(ExeEntrypoint, "exe_entrypoint", self.exe_entrypoint);
-    step.addOption(WasmTarget, "wasm_target", self.wasm_target);
-    step.addOption(bool, "wasm_shared", self.wasm_shared);
 
     // Our version. We also add the string version so we don't need
     // to do any allocations at runtime. This has to be long enough to
@@ -711,8 +701,6 @@ pub fn fromOptions() Config {
         .font_backend = std.meta.stringToEnum(FontBackend, @tagName(options.font_backend)).?,
         .renderer = std.meta.stringToEnum(RendererBackend, @tagName(options.renderer)).?,
         .exe_entrypoint = std.meta.stringToEnum(ExeEntrypoint, @tagName(options.exe_entrypoint)).?,
-        .wasm_target = std.meta.stringToEnum(WasmTarget, @tagName(options.wasm_target)).?,
-        .wasm_shared = options.wasm_shared,
         .inspector = options.inspector,
     };
 }

@@ -23,7 +23,6 @@ pub const Discover = switch (options.backend) {
     .freetype_windows => Windows,
     .fontconfig_freetype => Fontconfig,
     .rust_fontconfig_freetype => RustFontconfig,
-    .web_canvas => void, // no discovery
     .coretext,
     .coretext_freetype,
     .coretext_harfbuzz,
