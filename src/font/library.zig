@@ -10,17 +10,14 @@ const font = @import("main.zig");
 pub const Library = switch (options.backend) {
     // Freetype requires a state library
     .freetype,
-    .freetype_windows,
     .fontconfig_freetype,
     .rust_fontconfig_freetype,
     .coretext_freetype,
     => FreetypeLibrary,
 
-    // Some backends such as CT and Canvas don't have a "library"
     .coretext,
     .coretext_harfbuzz,
     .coretext_noshape,
-    .web_canvas,
     => NoopLibrary,
 };
 

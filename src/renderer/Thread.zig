@@ -6,7 +6,6 @@ const std = @import("std");
 const builtin = @import("builtin");
 const global = @import("../global.zig");
 const xev = global.xev;
-const crash = @import("../crash/main.zig");
 const internal_os = @import("../os/main.zig");
 const rendererpkg = @import("../renderer.zig");
 const apprt = @import("../apprt.zig");
@@ -87,9 +86,6 @@ flags: packed struct {
     /// when it should not be visible. This is toggled on a timer by the
     /// thread automatically.
     cursor_blink_visible: bool = false,
-
-    /// This is true when the inspector is active.
-    has_inspector: bool = false,
 
     /// This is true when the view is visible. This is used to determine
     /// if we should be rendering or not.
@@ -206,13 +202,6 @@ fn threadMain_(self: *Thread) !void {
     if (builtin.target.os.tag.isDarwin()) {
         internal_os.macos.pthread_setname_np(&"renderer".*);
     }
-
-    // Setup our crash metadata
-    crash.sentry.thread_state = .{
-        .type = .renderer,
-        .surface = self.renderer.surface_mailbox.surface,
-    };
-    defer crash.sentry.thread_state = null;
 
     // Setup our thread QoS
     self.setQosClass();
@@ -428,10 +417,6 @@ fn drainMailbox(self: *Thread) !void {
                 if (self.renderer.search_selected_match) |*m| m.arena.deinit();
                 self.renderer.search_selected_match = v;
                 self.renderer.search_matches_dirty = true;
-            },
-
-            .inspector => |v| {
-                self.flags.has_inspector = v;
             },
 
             .macos_display_id => |v| {
@@ -775,20 +760,12 @@ const Compression = struct {
         if (comptime !terminalpkg.compression_enabled) return;
         if (!thread.config.scrollback_compression) return;
 
-        // PageList activity, rather than a generic renderer wake, restarts the
-        // idle interval. In particular, the inspector wakes the renderer every
-        // frame without changing terminal contents and must not starve this
-        // timer indefinitely.
         if (thread.state.mutex.tryLock()) {
             defer thread.state.mutex.unlock(global.io());
             const activity = thread.state.terminal.compressionActivity();
             if (self.activity == activity) return;
             self.activity = activity;
         } else if (self.completion.state() == .active) {
-            // Contention doesn't prove that compression-relevant activity
-            // changed. Keep an existing deadline so frequent inspector frames
-            // cannot postpone compression forever. The timer rechecks both the
-            // activity token and lock availability before doing any work.
             return;
         }
 

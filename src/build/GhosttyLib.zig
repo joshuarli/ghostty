@@ -7,7 +7,6 @@ const CombineArchivesStep = @import("CombineArchivesStep.zig");
 const Config = @import("Config.zig");
 const LibsystemOverrideStep = @import("LibsystemOverrideStep.zig");
 const SharedDeps = @import("SharedDeps.zig");
-const WindowsCrt = @import("WindowsCrt.zig");
 const LipoStep = @import("LipoStep.zig");
 const GhosttyPkgConfig = @import("GhosttyPkgConfig.zig");
 
@@ -52,12 +51,6 @@ pub fn initStatic(
     // Otherwise, you get undefined symbol errors.
     lib.bundle_compiler_rt = true;
     lib.bundle_ubsan_rt = true;
-
-    if (deps.config.target.result.os.tag == .windows) {
-        // Zig's ubsan emits /exclude-symbols linker directives that
-        // are incompatible with the MSVC linker (LNK4229).
-        lib.bundle_ubsan_rt = false;
-    }
 
     // Add our dependencies. Get the list of all static deps so we can
     // build a combined archive.
@@ -117,13 +110,6 @@ pub fn initShared(
         .use_llvm = true,
     });
     _ = try deps.add(lib);
-
-    // Building an MSVC DLL requires the full CRT library chain.
-    if (deps.config.target.result.os.tag == .windows and
-        deps.config.target.result.abi == .msvc)
-    {
-        WindowsCrt.link(b, lib);
-    }
 
     // Get our debug symbols
     const dsymutil: ?std.Build.LazyPath = dsymutil: {
@@ -228,34 +214,18 @@ fn pkgConfigFiles(
     b: *std.Build,
     deps: *const SharedDeps,
 ) !PkgConfigFiles {
-    const os_tag = deps.config.target.result.os.tag;
-
     const pkg_config: GhosttyPkgConfig = try .init(b, .{
         .name = "ghostty-internal",
         .name_static = "ghostty-internal-static",
         .description = "Ghostty internal library (not for external use)",
         .description_static = "Ghostty internal library, static (not for external use)",
         .version = deps.config.version,
-        .libs = &.{b.fmt("${{libdir}}/{s}", .{sharedLibraryName(os_tag)})},
-        .libs_static = &.{b.fmt("${{libdir}}/{s}", .{staticLibraryName(os_tag)})},
+        .libs = &.{"${libdir}/ghostty-internal.so"},
+        .libs_static = &.{"${libdir}/ghostty-internal.a"},
     });
 
     return .{
         .shared = pkg_config.getSharedFile(),
         .static = pkg_config.getStaticFile(),
     };
-}
-
-fn sharedLibraryName(os_tag: std.Target.Os.Tag) []const u8 {
-    return if (os_tag == .windows)
-        "ghostty-internal.dll"
-    else
-        "ghostty-internal.so";
-}
-
-fn staticLibraryName(os_tag: std.Target.Os.Tag) []const u8 {
-    return if (os_tag == .windows)
-        "ghostty-internal-static.lib"
-    else
-        "ghostty-internal.a";
 }

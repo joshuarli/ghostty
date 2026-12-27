@@ -42,11 +42,7 @@ pub fn init(b: *std.Build, cfg: *const Config, deps: *const SharedDeps) !Ghostty
 
     // Terminfo
     const terminfo_source = terminfo: {
-        const os_tag = cfg.target.result.os.tag;
-        const terminfo_share_dir = if (os_tag == .freebsd)
-            "site-terminfo"
-        else
-            "terminfo";
+        const terminfo_share_dir = "terminfo";
 
         // Encode our terminfo
         const run = b.addRunArtifact(build_data_exe);
@@ -57,17 +53,11 @@ pub fn init(b: *std.Build, cfg: *const Config, deps: *const SharedDeps) !Ghostty
         if (cfg.emit_terminfo) {
             const source_install = b.addInstallFile(
                 source,
-                if (os_tag == .freebsd)
-                    "share/site-terminfo/ghostty.terminfo"
-                else
-                    "share/terminfo/ghostty.terminfo",
+                "share/terminfo/ghostty.terminfo",
             );
 
             try steps.append(b.allocator, &source_install.step);
         }
-
-        // Windows doesn't have the binaries below.
-        if (os_tag == .windows) break :terminfo source;
 
         // Convert to termcap source format if thats helpful to people and
         // install it. The resulting value here is the termcap source in case
@@ -81,10 +71,7 @@ pub fn init(b: *std.Build, cfg: *const Config, deps: *const SharedDeps) !Ghostty
 
             const cap_install = b.addInstallFile(
                 out_source,
-                if (os_tag == .freebsd)
-                    "share/site-terminfo/ghostty.termcap"
-                else
-                    "share/terminfo/ghostty.termcap",
+                "share/terminfo/ghostty.termcap",
             );
 
             try steps.append(b.allocator, &cap_install.step);
@@ -121,29 +108,13 @@ pub fn init(b: *std.Build, cfg: *const Config, deps: *const SharedDeps) !Ghostty
         try steps.append(b.allocator, &install_step.step);
     }
 
-    // Personal themes baked into the build so the default theme is
-    // available on a fresh install without user config. Always
-    // installed because the default config depends on it, independent
-    // of emit-themes.
+    // The default configuration needs Black Phosphor on a fresh install.
     {
         const install_step = b.addInstallFile(
             b.path("dist/themes/Black Phosphor"),
             "share/ghostty/themes/Black Phosphor",
         );
         try steps.append(b.allocator, &install_step.step);
-    }
-
-    // Themes
-    if (cfg.emit_themes) {
-        if (b.lazyDependency("iterm2_themes", .{})) |upstream| {
-            const install_step = b.addInstallDirectory(.{
-                .source_dir = upstream.path(""),
-                .install_dir = .{ .custom = "share" },
-                .install_subdir = b.pathJoin(&.{ "ghostty", "themes" }),
-                .exclude_extensions = &.{".md"},
-            });
-            try steps.append(b.allocator, &install_step.step);
-        }
     }
 
     // Fish shell completions

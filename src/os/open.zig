@@ -31,14 +31,13 @@ pub fn open(
     }
 
     var spawn_opts: std.process.SpawnOptions = switch (builtin.target.os.tag) {
-        .linux, .freebsd => .{ .argv = &.{ "xdg-open", url } },
+        .linux => .{ .argv = &.{ "xdg-open", url } },
         .windows => .{ .argv = &.{ "rundll32", "url.dll,FileProtocolHandler", url } },
         .macos => switch (kind) {
             .text => .{ .argv = &.{ "open", "-t", url } },
             .html => .{ .argv = &.{ "open", url } },
             .unknown, .osc8 => unreachable,
         },
-        .ios => return error.Unimplemented,
         else => @compileError("unsupported OS"),
     };
     // Ignore anything from stdout. This must be set before spawning the

@@ -1,11 +1,4 @@
-#if defined(__FreeBSD__)
-
-  #include <termios.h> // ioctl and constants
-  #include <libutil.h> // openpty
-  #include <stdlib.h> // ptsname_r
-  #include <unistd.h> // tcgetpgrp
-
-#elif defined(__linux__)
+#if defined(__linux__)
 
   #define _GNU_SOURCE // ptsname_r
   #include <pty.h> // openpty

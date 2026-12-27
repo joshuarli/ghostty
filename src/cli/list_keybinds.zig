@@ -8,7 +8,6 @@ const configpkg = @import("../config.zig");
 const Config = configpkg.Config;
 const vaxis = @import("vaxis");
 const input = @import("../input.zig");
-const tui = @import("tui.zig");
 const Binding = input.Binding;
 const global = @import("../global.zig");
 
@@ -70,7 +69,7 @@ pub fn run(alloc: Allocator) !u8 {
     var stdout_writer = stdout.writer(global.io(), &buffer);
     const writer = &stdout_writer.interface;
 
-    if (tui.can_pretty_print and !opts.plain and try stdout.isTty(global.io())) {
+    if (!opts.plain and try stdout.isTty(global.io())) {
         var arena = std.heap.ArenaAllocator.init(alloc);
         defer arena.deinit();
         return prettyPrint(arena.allocator(), config.keybind);

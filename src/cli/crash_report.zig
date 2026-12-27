@@ -3,7 +3,7 @@ const Allocator = std.mem.Allocator;
 const args = @import("args.zig");
 const Action = @import("ghostty.zig").Action;
 const Config = @import("../config.zig").Config;
-const crash = @import("../crash/main.zig");
+const crash = @import("../crash/dir.zig");
 const global = @import("../global.zig");
 
 pub const Options = struct {
@@ -18,12 +18,7 @@ pub const Options = struct {
     }
 };
 
-/// The `crash-report` command is used to inspect and send crash reports.
-///
-/// When executed without any arguments, this will list existing crash reports.
-///
-/// This command currently only supports listing crash reports. Viewing
-/// and sending crash reports is unimplemented and will be added in the future.
+/// List existing local crash reports without uploading them.
 pub fn run(alloc_gpa: Allocator) !u8 {
     // Use an arena for the whole command to avoid manual memory management.
     var arena = std.heap.ArenaAllocator.init(alloc_gpa);
@@ -63,6 +58,7 @@ fn runInner(
     errdefer reports.deinit(alloc);
 
     var it = try crash_dir.iterator(io);
+    defer it.deinit(io);
     while (try it.next(io)) |report| try reports.append(alloc, .{
         .name = try alloc.dupe(u8, report.name),
         .mtime = report.mtime,
@@ -79,14 +75,10 @@ fn runInner(
 
     std.mem.sort(crash.Report, reports.items, {}, lt);
 
+    const now = std.Io.Timestamp.now(io, .real).toNanoseconds();
     for (reports.items) |report| {
         var buf: [128]u8 = undefined;
-        const now = std.Io.Timestamp.now(global.io(), .real).toNanoseconds();
-        const diff = now - report.mtime;
-        const since = if (diff <= 0) "now" else s: {
-            const d = Config.Duration{ .duration = @intCast(diff) };
-            break :s try std.mem.print(&buf, "{f} ago", .{d.round(std.time.ns_per_s)});
-        };
+        const since = try formatAge(&buf, now - report.mtime);
         try stdout.print("{s} ({s})\n", .{ report.name, since });
     }
 
@@ -95,4 +87,22 @@ fn runInner(
 
 fn lt(_: void, lhs: crash.Report, rhs: crash.Report) bool {
     return lhs.mtime > rhs.mtime;
+}
+
+/// The result may borrow buf until its next write.
+fn formatAge(buf: []u8, age_ns: i128) ![]const u8 {
+    if (age_ns < std.time.ns_per_s) return "now";
+    const age = Config.Duration{
+        .duration = std.math.cast(u64, age_ns) orelse return "age unavailable",
+    };
+    return std.mem.print(buf, "{f} ago", .{age.round(std.time.ns_per_s)});
+}
+
+test "local crash report age at the first second" {
+    var buf: [128]u8 = undefined;
+    for ([_]i128{ -1, 0, std.time.ns_per_s - 1 }) |age| {
+        try std.testing.expectEqualStrings("now", try formatAge(&buf, age));
+    }
+    try std.testing.expectEqualStrings("1s ago", try formatAge(&buf, std.time.ns_per_s));
+    try std.testing.expectEqualStrings("age unavailable", try formatAge(&buf, std.math.maxInt(u64) + 1));
 }

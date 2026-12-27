@@ -3,7 +3,7 @@
 //! getting user input (mouse/keyboard), etc.
 //!
 //! This enables compile-time interfaces to be built to swap out the underlying
-//! application runtime. For example: pure macOS Cocoa, Wayland, browser, etc.
+//! application runtime.
 //!
 //! The goal is to have different implementations share as much of the core
 //! logic as possible, and to only reach out to platform-specific implementation
@@ -17,7 +17,6 @@ pub const ipc = @import("apprt/ipc.zig");
 pub const wayland = @import("apprt/wayland.zig");
 pub const host = @import("apprt/host.zig");
 pub const none = @import("apprt/none.zig");
-pub const browser = @import("apprt/browser.zig");
 pub const embedded = @import("apprt/embedded.zig");
 pub const surface = @import("apprt/surface.zig");
 
@@ -48,7 +47,6 @@ pub const runtime = switch (build_config.artifact) {
         .host => host,
     },
     .lib => if (build_config.app_runtime == .host) host else embedded,
-    .wasm_module => browser,
 };
 
 pub const App = runtime.App;

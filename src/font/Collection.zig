@@ -1431,9 +1431,13 @@ test "adjusted sizes" {
 }
 
 test "face metrics" {
-    // The web canvas backend doesn't calculate face metrics, only cell metrics
-    if (options.backend != .web_canvas) return error.SkipZigTest;
+    try expectFaceMetrics(font.face.freetype_load_flags_default);
+    if (comptime options.backend.hasFreetype()) {
+        try expectFaceMetrics(.{ .light = false });
+    }
+}
 
+fn expectFaceMetrics(flags: font.face.FreetypeLoadFlags) !void {
     const testing = std.testing;
     const alloc = testing.allocator;
     const narrowFont = font.embedded.cozette;
@@ -1445,12 +1449,12 @@ test "face metrics" {
     var c = init();
     defer c.deinit(alloc);
     const size: DesiredSize = .{ .points = 12, .xdpi = 96, .ydpi = 96 };
-    c.load_options = .{ .library = lib, .size = size };
+    c.load_options = .{ .library = lib, .size = size, .freetype_load_flags = flags };
 
     const narrowIndex = try c.add(alloc, try .init(
         lib,
         narrowFont,
-        .{ .size = size },
+        .{ .size = size, .freetype_load_flags = flags },
     ), .{
         .style = .regular,
         .fallback = false,
@@ -1459,7 +1463,7 @@ test "face metrics" {
     const wideIndex = try c.add(alloc, try .init(
         lib,
         wideFont,
-        .{ .size = size },
+        .{ .size = size, .freetype_load_flags = flags },
     ), .{
         .style = .regular,
         .fallback = false,
@@ -1473,17 +1477,7 @@ test "face metrics" {
     // values are backend-dependent due to hinting.
     const narrowMetricsExpected = font.Metrics.FaceMetrics{
         .px_per_em = 16.0,
-        .cell_width = switch (options.backend) {
-            .freetype,
-            .fontconfig_freetype,
-            .coretext_freetype,
-            => 8.0,
-            .coretext,
-            .coretext_harfbuzz,
-            .coretext_noshape,
-            => 7.3828125,
-            .web_canvas => unreachable,
-        },
+        .cell_width = if (comptime !options.backend.hasFreetype()) 7.3828125 else if (flags.light) 7.0 else 8.0,
         .ascent = 12.3046875,
         .descent = -3.6953125,
         .line_gap = 0.0,
@@ -1493,31 +1487,11 @@ test "face metrics" {
         .strikethrough_thickness = 1.234375,
         .cap_height = 9.84375,
         .ex_height = 7.3828125,
-        .ascii_height = switch (options.backend) {
-            .freetype,
-            .fontconfig_freetype,
-            .coretext_freetype,
-            => 18.0625,
-            .coretext,
-            .coretext_harfbuzz,
-            .coretext_noshape,
-            => 16.0,
-            .web_canvas => unreachable,
-        },
+        .ascii_height = if (options.backend.hasFreetype()) 18.0625 else 16.0,
     };
     const wideMetricsExpected = font.Metrics.FaceMetrics{
         .px_per_em = 16.0,
-        .cell_width = switch (options.backend) {
-            .freetype,
-            .fontconfig_freetype,
-            .coretext_freetype,
-            => 10.0,
-            .coretext,
-            .coretext_harfbuzz,
-            .coretext_noshape,
-            => 9.6,
-            .web_canvas => unreachable,
-        },
+        .cell_width = if (options.backend.hasFreetype()) 10.0 else 9.6,
         .ascent = 14.72,
         .descent = -3.52,
         .line_gap = 1.6,
@@ -1527,17 +1501,7 @@ test "face metrics" {
         .strikethrough_thickness = 0.8,
         .cap_height = 11.36,
         .ex_height = 8.48,
-        .ascii_height = switch (options.backend) {
-            .freetype,
-            .fontconfig_freetype,
-            .coretext_freetype,
-            => 16.0,
-            .coretext,
-            .coretext_harfbuzz,
-            .coretext_noshape,
-            => 15.472000000000001,
-            .web_canvas => unreachable,
-        },
+        .ascii_height = if (comptime !options.backend.hasFreetype()) 15.472000000000001 else if (flags.light) 15.5 else 16.0,
     };
 
     inline for (

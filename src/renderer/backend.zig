@@ -1,5 +1,4 @@
 const std = @import("std");
-const WasmTarget = @import("../os/wasm/target.zig").Target;
 
 /// Possible implementations, used for build options.
 pub const Backend = enum {
@@ -7,11 +6,7 @@ pub const Backend = enum {
     metal,
     software,
 
-    pub fn default(
-        target: std.Target,
-        wasm_target: WasmTarget,
-    ) Backend {
-        _ = wasm_target;
+    pub fn default(target: std.Target) Backend {
         if (target.os.tag.isDarwin()) return .metal;
         return .opengl;
     }

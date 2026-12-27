@@ -76,7 +76,6 @@ pub const Action = enum {
     // Print the terminfo entry in source form
     @"show-terminfo",
 
-    // List, (eventually) view, and (eventually) send crash reports.
     @"crash-report",
 
     // Boo!

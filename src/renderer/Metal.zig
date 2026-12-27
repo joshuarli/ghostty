@@ -75,7 +75,7 @@ pub fn init(
     opts: rendererpkg.Options,
 ) !Metal {
     comptime switch (builtin.target.os.tag) {
-        .macos, .ios => {},
+        .macos => {},
         else => @compileError("unsupported platform for Metal"),
     };
 
@@ -89,10 +89,7 @@ pub fn init(
     // The view that we'll be rendering to. The host runtime has none: its host
     // puts our layer into a view.
     const maybe_view: ?objc.Object = switch (apprt.runtime) {
-        apprt.embedded => switch (opts.rt_surface.platform) {
-            .macos => |v| v.nsview,
-            .ios => |v| v.uiview,
-        },
+        apprt.embedded => opts.rt_surface.platform.macos.nsview,
         apprt.host => null,
         else => @compileError("unsupported apprt for metal"),
     };
@@ -103,28 +100,10 @@ pub fn init(
     var layer = try IOSurfaceLayer.init();
     errdefer layer.release();
 
-    // Add our layer to the view.
-    //
-    // On macOS we do this by making the view "layer-hosting"
-    // by assigning it to the view's `layer` property BEFORE
-    // setting `wantsLayer` to `true`.
-    //
-    // On iOS, views are always layer-backed, and `layer`
-    // is readonly, so instead we add it as a sublayer.
+    // AppKit requires setting the layer before enabling wantsLayer.
     if (maybe_view) |view| {
-        switch (comptime builtin.target.os.tag) {
-            .macos => {
-                view.setProperty("layer", layer.layer.value);
-                view.setProperty("wantsLayer", true);
-            },
-
-            .ios => {
-                const view_layer = objc.Object.fromId(view.getProperty(?*anyopaque, "layer"));
-                view_layer.msgSend(void, objc.sel("addSublayer:"), .{layer.layer.value});
-            },
-
-            else => @compileError("unsupported target for Metal"),
-        }
+        view.setProperty("layer", layer.layer.value);
+        view.setProperty("wantsLayer", true);
 
         // Ensure that if our layer is oversized it
         // does not overflow the bounds of the view.

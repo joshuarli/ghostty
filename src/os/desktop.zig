@@ -41,7 +41,7 @@ pub fn launchedFromDesktop() bool {
         // the desktop file. Pid comparing catches the scenario where
         // another terminal was launched from a desktop file and then launches
         // Ghostty and Ghostty inherits the env.
-        .linux, .freebsd => ul: {
+        .linux => ul: {
             const gio_pid_str = global.environ().getPosix("GIO_LAUNCHED_DESKTOP_FILE_PID") orelse
                 break :ul false;
 
@@ -57,9 +57,6 @@ pub fn launchedFromDesktop() bool {
 
         // TODO: This should have some logic to detect this. Perhaps std.lang.subsystem
         .windows => false,
-
-        // iPhone/iPad is always launched from the "desktop"
-        .ios => true,
 
         else => @compileError("unsupported platform"),
     };

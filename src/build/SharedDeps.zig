@@ -207,7 +207,6 @@ pub fn add(
 
     // C imports needed to manage/create PTYs
     switch (target.result.os.tag) {
-        .freebsd,
         .linux,
         .macos,
         => {
@@ -235,8 +234,7 @@ pub fn add(
         .optimize = optimize,
     });
 
-    // Freetype. Dear ImGui uses it even if our font backend doesn't.
-    const freetype = self.config.inspector or self.config.font_backend.hasFreetype();
+    const freetype = self.config.font_backend.hasFreetype();
     _ = b.systemIntegrationOption("freetype", .{}); // Shows it in help
     if (freetype) if (b.lazyDependency("freetype", .{
         .target = target,
@@ -411,57 +409,12 @@ pub fn add(
         }
     }
 
-    // Sentry
-    if (self.config.sentry) {
-        if (b.lazyDependency("sentry", .{
-            .target = target,
-            .optimize = optimize,
-            .backend = .breakpad,
-        })) |sentry_dep| {
-            step.root_module.addImport(
-                "sentry",
-                sentry_dep.module("sentry"),
-            );
-            step.root_module.linkLibrary(sentry_dep.artifact("sentry"));
-            try static_libs.append(
-                b.allocator,
-                sentry_dep.artifact("sentry").getEmittedBin(),
-            );
-
-            // We also need to include breakpad in the static libs.
-            if (sentry_dep.builder.lazyDependency("breakpad", .{
-                .target = target,
-                .optimize = optimize,
-            })) |breakpad_dep| {
-                try static_libs.append(
-                    b.allocator,
-                    breakpad_dep.artifact("breakpad").getEmittedBin(),
-                );
-            }
-        }
-    }
-
     // Simd
     if (self.config.simd) try addSimd(
         b,
         step.root_module,
         &static_libs,
     );
-
-    // Wasm we do manually since it is such a different build.
-    if (step.rootModuleTarget().cpu.arch == .wasm32) {
-        if (b.lazyDependency("zig_js", .{
-            .target = target,
-            .optimize = optimize,
-        })) |js_dep| {
-            step.root_module.addImport(
-                "zig-js",
-                js_dep.module("zig-js"),
-            );
-        }
-
-        return static_libs;
-    }
 
     // On Linux, we need to add a couple common library paths that aren't
     // on the standard search list. i.e. GTK is often in /usr/lib/x86_64-linux-gnu
@@ -488,26 +441,11 @@ pub fn add(
     // C files
     step.root_module.link_libc = true;
     step.root_module.addIncludePath(b.path("src/stb"));
-    // Disable ubsan for MSVC: Zig's ubsan runtime cannot be bundled
-    // on Windows (LNK4229), leaving __ubsan_handle_* unresolved when
-    // the static archive is consumed by an external linker.
     step.root_module.addCSourceFiles(.{
         .files = &.{"src/stb/stb.c"},
-        .flags = if (step.rootModuleTarget().abi == .msvc)
-            &.{ "-fno-sanitize=undefined", "-fno-sanitize-trap=undefined" }
-        else
-            &.{},
     });
 
-    // libcpp is required for various dependencies. On MSVC, we must
-    // not use linkLibCpp because Zig unconditionally passes -nostdinc++
-    // and then adds its bundled libc++/libc++abi include paths, which
-    // conflict with MSVC's own C++ runtime headers. The MSVC SDK
-    // include directories (already added via linkLibC above) contain
-    // both C and C++ headers, so linkLibCpp is not needed.
-    if (step.rootModuleTarget().abi != .msvc) {
-        step.root_module.link_libcpp = true;
-    }
+    step.root_module.link_libcpp = true;
 
     // We always require the system SDK so that our system headers are available.
     // This makes things like `os/log.h` available for cross-compiling.
@@ -603,27 +541,6 @@ pub fn add(
             step.root_module.linkFramework("AudioToolbox", .{});
             step.root_module.linkFramework("AudioUnit", .{});
             step.root_module.linkFramework("CoreAudio", .{});
-        }
-    }
-
-    // cimgui (terminal inspector only)
-    if (self.config.inspector) {
-        if (b.lazyDependency("dcimgui", .{
-            .target = target,
-            .optimize = optimize,
-            .freetype = true,
-            .@"backend-metal" = target.result.os.tag.isDarwin(),
-            .@"backend-osx" = target.result.os.tag == .macos,
-            // OpenGL3 backend should only be built on non-Apple targets.
-            // Apple platforms use Metal (and macOS may also use the OSX backend).
-            .@"backend-opengl3" = !target.result.os.tag.isDarwin(),
-        })) |dep| {
-            step.root_module.addImport("dcimgui", dep.module("dcimgui"));
-            step.root_module.linkLibrary(dep.artifact("dcimgui"));
-            try static_libs.append(
-                b.allocator,
-                dep.artifact("dcimgui").getEmittedBin(),
-            );
         }
     }
 
@@ -952,10 +869,6 @@ pub fn addSimd(
             b.fmt("-DHWY_DISABLED_TARGETS={}", .{HWY_DISABLED_TARGETS}),
         );
 
-        // MSVC requires explicit std specification otherwise these
-        // are guarded, at least on Windows 2025. Doing it unconditionally
-        // doesn't cause any issues on other platforms and ensures we get
-        // C++17 support on MSVC.
         try flags.append(
             b.allocator,
             "-std=c++17",
@@ -978,20 +891,6 @@ pub fn addSimd(
         );
 
         try flags.append(b.allocator, "-fvisibility=hidden");
-
-        // Disable ubsan for Windows C/C++ objects to avoid undefined
-        // __ubsan_handle_* references. The Zig libraries on Windows don't
-        // currently bundle a matching UBSan runtime for these objects in
-        // our build configurations (this affects both MSVC and GNU ABIs).
-        if (target.result.os.tag == .windows) try flags.appendSlice(b.allocator, &.{
-            "-fno-sanitize=undefined",
-            "-fno-sanitize-trap=undefined",
-        });
-        if (target.result.abi == .msvc) try flags.appendSlice(b.allocator, &.{
-            // -fno-autolink also drops UCRT's /alternatename fallback.
-            "-D_Avx2WmemEnabledWeakValue=_Avx2WmemEnabled",
-            "-fno-autolink",
-        });
 
         m.addCSourceFiles(.{
             .files = &.{

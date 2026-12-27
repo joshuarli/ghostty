@@ -555,12 +555,6 @@ fn actionCommands(action: Action.Key) []const Command {
             .description = "Reset the window size to the default.",
         }},
 
-        .inspector => comptime &.{.{
-            .action = .{ .inspector = .toggle },
-            .title = "Toggle Inspector",
-            .description = "Toggle the inspector.",
-        }},
-
         .show_on_screen_keyboard => comptime &.{.{
             .action = .show_on_screen_keyboard,
             .title = "Show On-Screen Keyboard",
@@ -753,7 +747,6 @@ fn actionCommands(action: Action.Key) []const Command {
         .previous_tab,
         .next_tab,
         .last_tab,
-        .show_gtk_inspector,
         => comptime &.{},
 
         // No commands for obvious reasons

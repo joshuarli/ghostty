@@ -37,7 +37,7 @@ pub fn fixMaxFiles() ?rlimit {
     }
 
     while (true) {
-        lim.cur = min + @divTrunc(max - min, 2); // on freebsd rlim_t is signed
+        lim.cur = min + @divTrunc(max - min, 2);
         if (posix.setrlimit(.NOFILE, lim)) |_| {
             min = lim.cur;
         } else |_| {

@@ -25,9 +25,7 @@ pub fn init(
         // don't need libcpp. System-provided simdutf headers still
         // use C++ stdlib headers, so we need libcpp in that case.
         .link_libc = if (cfg.simd) true else null,
-        .link_libcpp = if (cfg.simd and
-            b.systemIntegrationOption("simdutf", .{}) and
-            cfg.target.result.abi != .msvc) true else null,
+        .link_libcpp = if (cfg.simd and b.systemIntegrationOption("simdutf", .{})) true else null,
     });
     vt.addOptions("build_options", general_options);
     vt_options.add(b, vt);

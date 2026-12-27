@@ -10,7 +10,6 @@ const FontBackend = @import("../font/backend.zig").Backend;
 const RendererBackend = @import("../renderer/backend.zig").Backend;
 const TerminalBuildOptions = @import("../terminal/build_options.zig").Options;
 const XCFrameworkTarget = @import("xcframework.zig").Target;
-const WasmTarget = @import("../os/wasm/target.zig").Target;
 const expandPath = @import("../os/path.zig").expand;
 
 const GitVersion = @import("GitVersion.zig");
@@ -19,7 +18,6 @@ const GitVersion = @import("GitVersion.zig");
 optimize: std.lang.Optimize,
 target: std.Build.ResolvedTarget,
 xcframework_target: XCFrameworkTarget = .universal,
-wasm_target: WasmTarget,
 
 /// Comptime interfaces
 app_runtime: ApprtRuntime = .none,
@@ -27,10 +25,7 @@ renderer: RendererBackend = .opengl,
 font_backend: FontBackend = .freetype,
 
 /// Feature flags
-inspector: bool = true,
-sentry: bool = true,
 simd: bool = true,
-wasm_shared: bool = true,
 
 /// Ghostty exe properties
 exe_entrypoint: ExeEntrypoint = .ghostty,
@@ -55,7 +50,6 @@ emit_macos_app: bool = false,
 emit_terminfo: bool = false,
 emit_termcap: bool = false,
 emit_test_exe: bool = false,
-emit_themes: bool = false,
 emit_xcframework: bool = false,
 emit_webdata: bool = false,
 emit_unicode_table_gen: bool = false,
@@ -99,36 +93,12 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
             );
         }
 
-        // On Windows, default to the MSVC ABI so that produced COFF
-        // objects (including compiler_rt) are compatible with the MSVC
-        // linker. Zig defaults to the GNU ABI which produces objects
-        // with invalid COMDAT sections that MSVC rejects (LNK1143).
-        // Only override when no explicit ABI was requested.
-        if (result.result.os.tag == .windows and
-            result.query.abi == null)
-        {
-            var query = result.query;
-            query.abi = .msvc;
-            result = b.resolveTargetQuery(query);
-        }
-
-        // On wasm, default to enabling the simd128 feature. Every
-        // browser engine has supported it since 2023 or earlier
-        // (Chrome 91, Firefox 89, Safari 16.4) and it is a large
-        // performance win for the terminal hot paths (50%+ on
-        // print-heavy VT streams). Only apply when no explicit CPU
-        // was requested; targets for exotic non-browser runtimes
-        // can opt out with `-Dcpu=generic`.
-        if (result.result.cpu.arch.isWasm() and
-            result.query.cpu_model == .determined_by_arch_os and
-            result.query.cpu_features_add.isEmpty() and
-            result.query.cpu_features_sub.isEmpty())
-        {
-            var query = result.query;
-            query.cpu_features_add.addFeature(
-                @backingInt(std.Target.wasm.Feature.simd128),
-            );
-            result = b.resolveTargetQuery(query);
+        switch (result.result.os.tag) {
+            .linux, .macos => {},
+            else => {
+                std.log.err("unsupported target {s}, expected Linux or macOS", .{@tagName(result.result.os.tag)});
+                return error.UnsupportedTarget;
+            },
         }
 
         // If we have no minimum OS version, we set the default based on
@@ -145,10 +115,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     // but we may want to make this more sophisticated in the future.
     const system_package = b.graph.system_package_mode;
 
-    // This specifies our target wasm runtime. For now only one semi-usable
-    // one exists so this is hardcoded.
-    const wasm_target: WasmTarget = .browser;
-
     // Grab the environment from build state
     const env = &b.graph.environ_map;
 
@@ -156,7 +122,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     var config: Config = .{
         .optimize = optimize,
         .target = target,
-        .wasm_target = wasm_target,
         .is_dep = is_dep,
         .env = env,
     };
@@ -186,7 +151,7 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     ) orelse if (config.app_runtime == .host and target.result.os.tag == .linux)
         .freetype
     else
-        FontBackend.default(target.result, wasm_target);
+        FontBackend.default(target.result);
 
     config.renderer = b.option(
         RendererBackend,
@@ -195,13 +160,7 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     ) orelse if (config.app_runtime == .host and target.result.os.tag == .linux)
         .software
     else
-        RendererBackend.default(target.result, wasm_target);
-
-    config.inspector = b.option(
-        bool,
-        "inspector",
-        "Build the desktop terminal inspector. Disabled by default for the software renderer and the host runtime.",
-    ) orelse (config.renderer != .software and config.app_runtime != .host);
+        RendererBackend.default(target.result);
 
     if (config.app_runtime == .host and config.renderer != .software and config.renderer != .metal) {
         @panic("-Dapp-runtime=host requires -Drenderer=software or metal");
@@ -218,32 +177,11 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     //---------------------------------------------------------------
     // Feature Flags
 
-    config.sentry = b.option(
-        bool,
-        "sentry",
-        "Build with Sentry crash reporting. Default for macOS is true, false for any other system.",
-    ) orelse sentry: {
-        switch (target.result.os.tag) {
-            .macos, .ios => break :sentry true,
-
-            // Note its false for linux because the crash reports on Linux
-            // don't have much useful information.
-            else => break :sentry false,
-        }
-    };
-
     config.simd = b.option(
         bool,
         "simd",
         "Build with SIMD-accelerated code paths. Results in significant performance improvements.",
-    ) orelse simd: {
-        // We can't build our SIMD dependencies for Wasm or freestanding
-        // targets. Note that we may still use SIMD features in the Wasm-builds.
-        if (target.result.cpu.arch.isWasm() or
-            target.result.os.tag == .freestanding) break :simd false;
-
-        break :simd true;
-    };
+    ) orelse true;
 
     //---------------------------------------------------------------
     // Ghostty Exe Properties
@@ -470,13 +408,7 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
         bool,
         "emit-terminfo",
         "Install Ghostty terminfo source file",
-    ) orelse switch (target.result.os.tag) {
-        .windows => true,
-        else => switch (optimize) {
-            .debug => true,
-            .safe, .fast, .small => false,
-        },
-    };
+    ) orelse (optimize == .debug);
 
     config.emit_termcap = b.option(
         bool,
@@ -485,21 +417,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     ) orelse switch (optimize) {
         .debug => true,
         .safe, .fast, .small => false,
-    };
-
-    config.emit_themes = b.option(
-        bool,
-        "emit-themes",
-        "Install bundled iTerm2-Color-Schemes Ghostty themes",
-    ) orelse switch (target.result.os.tag) {
-        // There is no Windows app to install themes for, and asking for the
-        // themes package downloads and unpacks it on every build, whichever
-        // steps were requested. Some theme names (e.g. ones with a colon)
-        // aren't valid Windows file names, so unpacking it there fails and
-        // takes builds that never use the themes, such as
-        // `zig build test-lib-vt`, down with it.
-        .windows => false,
-        else => true,
     };
 
     config.emit_webdata = b.option(
@@ -669,15 +586,11 @@ pub fn addLoaderArgs(self: *const Config, run: *std.Build.Step.Run) void {
 pub fn addOptions(self: *const Config, step: *std.Build.Step.Options) !void {
     // We need to break these down individual because addOption doesn't
     // support all types.
-    step.addOption(bool, "inspector", self.inspector);
-    step.addOption(bool, "sentry", self.sentry);
     step.addOption(bool, "simd", self.simd);
     step.addOption(ApprtRuntime, "app_runtime", self.app_runtime);
     step.addOption(FontBackend, "font_backend", self.font_backend);
     step.addOption(RendererBackend, "renderer", self.renderer);
     step.addOption(ExeEntrypoint, "exe_entrypoint", self.exe_entrypoint);
-    step.addOption(WasmTarget, "wasm_target", self.wasm_target);
-    step.addOption(bool, "wasm_shared", self.wasm_shared);
 
     // Our version. We also add the string version so we don't need
     // to do any allocations at runtime. This has to be long enough to
@@ -757,9 +670,6 @@ pub fn fromOptions() Config {
         .font_backend = std.meta.stringToEnum(FontBackend, @tagName(options.font_backend)).?,
         .renderer = std.meta.stringToEnum(RendererBackend, @tagName(options.renderer)).?,
         .exe_entrypoint = std.meta.stringToEnum(ExeEntrypoint, @tagName(options.exe_entrypoint)).?,
-        .wasm_target = std.meta.stringToEnum(WasmTarget, @tagName(options.wasm_target)).?,
-        .wasm_shared = options.wasm_shared,
-        .inspector = options.inspector,
     };
 }
 
@@ -810,7 +720,7 @@ pub fn genericMacOSTarget(
 }
 
 /// The possible entrypoints for the exe artifact. This has no effect on
-/// other artifact types (i.e. lib, wasm_module).
+/// library builds.
 ///
 /// The whole existence of this enum is to workaround the fact that Zig
 /// doesn't allow the main function to be in a file in a subdirctory

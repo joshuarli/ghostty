@@ -27,7 +27,6 @@ extension Ghostty {
             "toggle_tab_overview",
             "toggle_window_decorations",
             "prompt_window_title",
-            "show_gtk_inspector",
         ]
 
         init(cValue: ghostty_command_s) {

@@ -16,7 +16,6 @@ const ArenaAllocator = std.heap.ArenaAllocator;
 const builtin = @import("builtin");
 const global = @import("../global.zig");
 const xev = global.xev;
-const crash = @import("../crash/main.zig");
 const internal_os = @import("../os/main.zig");
 const termio = @import("../termio.zig");
 const renderer = @import("../renderer.zig");
@@ -81,9 +80,6 @@ flags: packed struct {
     /// True if linefeed mode is enabled. This is duplicated here so that the
     /// write thread doesn't need to grab a lock to check this on every write.
     linefeed_mode: bool = false,
-
-    /// This is true when the inspector is active.
-    has_inspector: bool = false,
 } = .{},
 
 /// Initialize the thread. This does not START the thread. This only sets
@@ -243,13 +239,6 @@ fn threadMain_(self: *Thread, io: *termio.Termio) !void {
         internal_os.macos.pthread_setname_np(&"io".*);
     }
 
-    // Setup our crash metadata
-    crash.sentry.thread_state = .{
-        .type = .io,
-        .surface = io.surface_mailbox.surface,
-    };
-    defer crash.sentry.thread_state = null;
-
     // Get the mailbox. This must be an SPSC mailbox for threading.
     const mailbox = switch (io.mailbox) {
         .spsc => |*v| v,
@@ -326,7 +315,6 @@ fn drainMailbox(
                 defer config.alloc.destroy(config.ptr);
                 try io.changeConfig(data, config.ptr);
             },
-            .inspector => |v| self.flags.has_inspector = v,
             .resize => |v| self.handleResize(cb, v),
             .size_report => |v| try io.sizeReport(data, v),
             .clear_screen => |v| try io.clearScreen(data, v.history),

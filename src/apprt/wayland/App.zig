@@ -223,10 +223,6 @@ pub fn performIpc(
     }
 }
 
-pub fn redrawInspector(_: *App, surface: *Surface) void {
-    _ = surface;
-}
-
 fn onKey(ud: ?*anyopaque, event: input.KeyEvent) bool {
     const self: *App = @ptrCast(@alignCast(ud orelse return false));
     if (self.sound) |output| {
