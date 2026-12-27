@@ -2,11 +2,6 @@
 //! need nothing else of Ghostty.
 const std = @import("std");
 
-// The public API below reproduces a lot of terminal/main.zig but
-// is separate because (1) we need our root file to be in `src/`
-// so we can access other directories and (2) we may want to withhold
-// parts of `terminal` that are not ready for public consumption
-// or are too Ghostty-internal.
 const terminal = @import("terminal/main.zig");
 
 /// System interface for the terminal package.
@@ -16,7 +11,7 @@ const terminal = @import("terminal/main.zig");
 /// provide or override default behaviors. These must be set at startup
 /// before any terminal functionality is used.
 ///
-/// This lets libghostty-vt have no runtime dependencies on external
+/// This lets the terminal module have no runtime dependencies on external
 /// libraries, while still allowing rich functionality that may require
 /// external libraries (e.g. image decoding or regular expresssions).
 ///
@@ -108,7 +103,7 @@ pub const EraseLine = terminal.EraseLine;
 pub const TabClear = terminal.TabClear;
 pub const Attribute = terminal.Attribute;
 
-/// Terminal-specific input encoding is also part of libghostty-vt.
+/// Terminal-specific input encoding.
 pub const input = struct {
     // We have to be careful to only import targeted files within
     // the input package because the full package brings in too many

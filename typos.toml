@@ -2,11 +2,8 @@
 extend-exclude = [
   # Build
   "build.zig.zon",
-  "deps/packages.nix",
   "deps/packages.txt",
   "deps/packages.json",
-  "deps/libghostty-vt.txt",
-  "deps/libghostty-vt-third-party.json",
   # Build artifacts
   "macos/build/*",
   "zig-out/*",

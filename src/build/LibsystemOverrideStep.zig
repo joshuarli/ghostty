@@ -4,9 +4,7 @@
 //! ...) to Apple's libSystem instead of the bundled Zig compiler-rt.
 //! See src/build/libsystem_override.sh for the full rationale.
 //!
-//! This applies to every static archive we produce, public
-//! (e.g. libghostty-vt) and app-internal alike: the compiler-rt
-//! bundle must stay because the few symbols libSystem does not
+//! Keep the compiler-rt bundle because the few symbols libSystem does not
 //! provide (f128 conversions, *q math, sincos*, ___zig_probe_stack)
 //! have live references, e.g. from the bundled ubsan runtime and
 //! x86_64 stack probing in Debug builds.
@@ -16,12 +14,6 @@
 //! than produce a broken archive, when the input has no compiler_rt.o
 //! member or when the edited member doesn't define exactly the
 //! expected global symbols.
-//!
-//! Shared libraries don't need this step. On Darwin, Apple's ld links
-//! the libghostty-vt dylib from this step's output (see
-//! GhosttyLibVt.initLibApple). A Mach-O dylib that Zig 0.17 links
-//! against libc already takes memcpy, memmove, cos and friends from
-//! libSystem.
 const std = @import("std");
 const builtin = @import("builtin");
 

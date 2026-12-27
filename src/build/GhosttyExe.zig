@@ -37,13 +37,7 @@ pub fn init(b: *std.Build, cfg: *const Config, deps: *const SharedDeps) !Ghostty
     // Set PIE if requested
     if (cfg.pie) exe.pie = true;
 
-    // Add the shared dependencies. When building only lib-vt we skip
-    // heavy deps so cross-compilation doesn't pull in GTK, etc. An
-    // explicit -Demit-exe builds the app alongside lib-vt, so it needs them.
     if (!cfg.is_dep) _ = try deps.add(exe);
-
-    // Check for possible issues
-    try checkNixShell(exe, cfg);
 
     // Add patchelf step if that option is specified.
     _ = cfg.addPatchElf(exe, &install_step.step);
@@ -71,59 +65,3 @@ pub fn install(self: *const Ghostty) void {
     const b = self.install_step.step.owner;
     b.getInstallStep().dependOn(&self.install_step.step);
 }
-
-/// If we're in NixOS but not in the shell environment then we issue
-/// a warning because the rpath may not be setup properly. This doesn't modify
-/// our build in any way but addresses a common build-from-source issue
-/// for a subset of users.
-fn checkNixShell(exe: *std.Build.Step.Compile, cfg: *const Config) !void {
-    // Non-Linux doesn't have rpath issues.
-    if (cfg.target.result.os.tag != .linux) return;
-
-    // When cross-compiling, we don't need to worry about matching our
-    // Nix shell rpath since the resulting binary will be run on a
-    // separate system.
-    if (!cfg.target.query.isNativeCpu()) return;
-    if (!cfg.target.query.isNativeOs()) return;
-
-    // Verify we're in NixOS
-    std.Io.Dir.accessAbsolute(exe.step.owner.graph.io, "/etc/NIXOS", .{}) catch return;
-
-    // If we're in a nix shell, not a problem
-    if (cfg.env.get("IN_NIX_SHELL") != null) return;
-
-    std.log.warn(
-        "\x1b[" ++ color_map.get("yellow").? ++
-            "\x1b[" ++ color_map.get("d").? ++
-            \\Detected building on and for NixOS outside of the Nix shell environment.
-            \\
-            \\The resulting ghostty binary will likely fail on launch because it is
-            \\unable to dynamically load the windowing libs (X11, Wayland, etc.).
-            \\We highly recommend running only within the Nix build environment
-            \\and the resulting binary will be portable across your system.
-            \\
-            \\To run in the Nix build environment, use the following command.
-            \\Append any additional options like (`-Doptimize` flags). The resulting
-            \\binary will be in zig-out as usual.
-            \\
-            \\  nix develop -c zig build
-            \\
-        ++
-            "\x1b[0m",
-        .{},
-    );
-}
-
-/// ANSI escape codes for colored log output
-const color_map = std.StaticStringMap([]const u8).initComptime(.{
-    &.{ "black", "30m" },
-    &.{ "blue", "34m" },
-    &.{ "b", "1m" },
-    &.{ "d", "2m" },
-    &.{ "cyan", "36m" },
-    &.{ "green", "32m" },
-    &.{ "magenta", "35m" },
-    &.{ "red", "31m" },
-    &.{ "white", "37m" },
-    &.{ "yellow", "33m" },
-});
