@@ -161,6 +161,8 @@ pub const Crt = struct {
         return .{ .rects = self.rects.items };
     }
 
+    /// Split the rows over threads. A thread that cannot start costs time, not
+    /// correctness: its rows are rendered here.
     fn render(self: *Crt, pass: *const Pass, work: []const Work, pixels: usize) Allocator.Error!void {
         const wanted = std.math.clamp(pixels / min_band, 1, max_workers);
         const workers = if (wanted == 1) 1 else @min(wanted, std.Thread.getCpuCount() catch 1);
@@ -290,8 +292,10 @@ const Window = struct {
             const warp: usize = @intFromFloat(@ceil(curvature * 0.25 * @as(f32, @floatFromInt(width))));
             self.padding = warp + @as(usize, probe_x_px) + lanes + 2;
             self.stride = width + 2 * self.padding;
-            self.values = try alloc.alloc(f32, self.stride * channels * count);
+            const values = try alloc.alloc(f32, self.stride * channels * count);
+            errdefer alloc.free(values);
             self.rows = try alloc.alloc(u32, count);
+            self.values = values;
         }
         @memset(self.rows, std.math.maxInt(u32));
     }
