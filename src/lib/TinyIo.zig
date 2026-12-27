@@ -3,9 +3,7 @@
 //!
 //! Compared to `std.Io.Threaded`, the binary cost is roughly ~100KB to
 //! ~200KB (macOS vs Linux) smaller, and the runtime cost is ~300KB (256KB
-//! of TLS plus the ~20KB threaded structure) smaller. On Windows the
-//! DLL is ~370KB smaller (ReleaseFast) because Threaded's Windows logic
-//! has Winsock, AFD and process creation.
+//! of TLS plus the ~20KB threaded structure) smaller.
 //!
 //! Utilizing the built-in Zig `std.Io.Threaded` is easy but due to its
 //! vtable architecture, the linker can't prune uncalled functions, meaning
@@ -18,12 +16,6 @@
 //! operations, but all our APIs are direct syscalls so it supports the
 //! concurrency of calls that those syscalls support (which is usually
 //! safe on POSIX systems).
-//!
-//! The platform arms live in `tinyio/`: `posix.zig` is direct syscalls
-//! cribbed from Zig's std.posix, and `windows.zig` is direct ntdll and
-//! kernel32 calls modeled on the Windows arms of `std.Io.Threaded`, so
-//! the library never links Threaded's vtable there either. Shared tests
-//! are in `tinyio/test.zig`.
 
 const TinyIo = @This();
 
@@ -35,8 +27,8 @@ const Io = std.Io;
 /// unsupported platforms `io()` still works but every operation fails
 /// like `std.Io.failing`.
 pub const supported: bool = switch (builtin.target.os.tag) {
-    .wasi, .freestanding, .other, .uefi => false,
-    else => true,
+    .macos, .linux => true,
+    else => false,
 };
 
 /// Initialize a TinyIo. TinyIo is stateless (zero-sized), so this exists
@@ -184,13 +176,7 @@ const vtable: Io.VTable = if (!supported) std.Io.failing.vtable.* else .{
     .netLookup = Io.failingNetLookup,
 };
 
-/// The platform arm behind the vtable. Each arm exports the same set of
-/// operations; only the selected one is ever analyzed, and `supported`
-/// gates the vtable so unsupported targets never resolve either.
-const impl = switch (builtin.target.os.tag) {
-    .windows => @import("tinyio/windows.zig"),
-    else => @import("tinyio/posix.zig"),
-};
+const impl = @import("tinyio/posix.zig");
 
 fn recancel(_: ?*anyopaque) void {}
 
