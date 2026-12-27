@@ -89,9 +89,12 @@ fn lt(_: void, lhs: crash.Report, rhs: crash.Report) bool {
     return lhs.mtime > rhs.mtime;
 }
 
+/// The result may borrow buf until its next write.
 fn formatAge(buf: []u8, age_ns: i128) ![]const u8 {
     if (age_ns < std.time.ns_per_s) return "now";
-    const age = Config.Duration{ .duration = @intCast(age_ns) };
+    const age = Config.Duration{
+        .duration = std.math.cast(u64, age_ns) orelse return "age unavailable",
+    };
     return std.mem.print(buf, "{f} ago", .{age.round(std.time.ns_per_s)});
 }
 
@@ -101,4 +104,5 @@ test "local crash report age at the first second" {
         try std.testing.expectEqualStrings("now", try formatAge(&buf, age));
     }
     try std.testing.expectEqualStrings("1s ago", try formatAge(&buf, std.time.ns_per_s));
+    try std.testing.expectEqualStrings("age unavailable", try formatAge(&buf, std.math.maxInt(u64) + 1));
 }
