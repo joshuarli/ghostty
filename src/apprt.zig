@@ -16,6 +16,7 @@ pub const action = @import("apprt/action.zig");
 pub const ipc = @import("apprt/ipc.zig");
 pub const gtk = @import("apprt/gtk.zig");
 pub const wayland = @import("apprt/wayland.zig");
+pub const host = @import("apprt/host.zig");
 pub const none = @import("apprt/none.zig");
 pub const browser = @import("apprt/browser.zig");
 pub const embedded = @import("apprt/embedded.zig");
@@ -46,8 +47,9 @@ pub const runtime = switch (build_config.artifact) {
         .none => none,
         .gtk => gtk,
         .wayland => wayland,
+        .host => host,
     },
-    .lib => embedded,
+    .lib => if (build_config.app_runtime == .host) host else embedded,
     .wasm_module => browser,
 };
 

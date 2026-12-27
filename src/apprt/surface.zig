@@ -190,7 +190,7 @@ pub const Message = union(enum) {
                 .{ .name = "GhosttyApprtChildExited" },
             ),
 
-            .none, .wayland => void,
+            .none, .wayland, .host => void,
         };
     };
 };

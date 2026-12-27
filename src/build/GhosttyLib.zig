@@ -27,7 +27,10 @@ pub fn initStatic(
     const lib = b.addLibrary(.{
         .name = "ghostty",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/main_c.zig"),
+            .root_source_file = b.path(switch (deps.config.app_runtime) {
+                .host => "src/main_engine.zig",
+                else => "src/main_c.zig",
+            }),
             .target = deps.config.target,
             .optimize = deps.config.optimize,
             .strip = deps.config.strip,
@@ -39,6 +42,11 @@ pub fn initStatic(
         // Fails on self-hosted x86_64 on macOS
         .use_llvm = true,
     });
+
+    if (deps.config.app_runtime == .host) lib.root_module.addAnonymousImport(
+        "personal_theme",
+        .{ .root_source_file = b.path("dist/themes/Black Phosphor") },
+    );
 
     // These must be bundled since we're compiling into a static lib.
     // Otherwise, you get undefined symbol errors.

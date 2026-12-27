@@ -1013,7 +1013,7 @@ pub const Action = union(enum) {
             .{ .name = "GhosttyBindingAction" },
         ),
 
-        .none, .wayland => void,
+        .none, .wayland, .host => void,
     };
 
     pub const CrashThread = enum {

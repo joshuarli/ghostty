@@ -16,6 +16,10 @@ pub const Runtime = enum {
     /// no X11, no D-Bus.
     wayland,
 
+    /// No window, input or audio backend. Built as a static library whose
+    /// caller supplies them (see main_engine.zig).
+    host,
+
     pub fn default(target: std.Target) Runtime {
         return switch (target.os.tag) {
             // The Linux and FreeBSD default is GTK because it is a full

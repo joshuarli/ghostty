@@ -1370,7 +1370,7 @@ pub fn SplitTree(comptime V: type) type {
                 },
             ),
 
-            .none, .wayland => void,
+            .none, .wayland, .host => void,
         };
     };
 }

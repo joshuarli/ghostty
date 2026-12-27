@@ -732,7 +732,7 @@ pub fn add(
         }
 
         switch (self.config.app_runtime) {
-            .none => {},
+            .none, .host => {},
             .gtk => try self.addGtk(step),
             .wayland => try self.addWayland(step),
         }

@@ -87,7 +87,7 @@ pub const Shape = enum(c_int) {
                 .{ .name = "GhosttyMouseShape" },
             ),
 
-            .none, .wayland => void,
+            .none, .wayland, .host => void,
         };
     };
 

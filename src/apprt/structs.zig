@@ -56,7 +56,7 @@ pub const Clipboard = enum(Backing) {
             .{ .name = "GhosttyApprtClipboard" },
         ),
 
-        .none, .wayland => void,
+        .none, .wayland, .host => void,
     };
 };
 
@@ -219,7 +219,7 @@ pub const ClipboardRequest = union(ClipboardRequestType) {
             .{ .name = "GhosttyClipboardRequest" },
         ),
 
-        .none, .wayland => void,
+        .none, .wayland, .host => void,
     };
 };
 

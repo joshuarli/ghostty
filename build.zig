@@ -277,8 +277,12 @@ pub fn build(b: *std.Build) !void {
     // Helpgen
     if (config.emit_helpgen) deps.help_strings.install();
 
-    // Runtime "none" is libghostty, anything else is an executable.
-    if (config.app_runtime != .none) {
+    // Runtime "none" is libghostty, "host" is the static engine for XTTY and
+    // anything else is an executable.
+    if (config.app_runtime == .host) {
+        const engine = try buildpkg.GhosttyLib.initStatic(b, &deps);
+        engine.install("libghostty-engine.a");
+    } else if (config.app_runtime != .none) {
         if (config.emit_exe) {
             exe.install();
             if (resources) |v| v.install();

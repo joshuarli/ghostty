@@ -5023,7 +5023,7 @@ pub fn finalize(self: *Config) !void {
 
     // Apprt-specific defaults
     switch (build_config.app_runtime) {
-        .none, .wayland => {},
+        .none, .wayland, .host => {},
         .gtk => {
             switch (self.@"gtk-single-instance") {
                 .true, .false => {},
@@ -9510,7 +9510,7 @@ pub const GtkTitlebarStyle = enum(c_int) {
             .{ .name = "GhosttyGtkTitlebarStyle" },
         ),
 
-        .none, .wayland => void,
+        .none, .wayland, .host => void,
     };
 };
 
@@ -10238,7 +10238,7 @@ pub const WindowDecoration = enum(c_int) {
             .{ .name = "GhosttyConfigWindowDecoration" },
         ),
 
-        .none, .wayland => void,
+        .none, .wayland, .host => void,
     };
 
     pub fn parseCLI(input_: ?[]const u8) !WindowDecoration {

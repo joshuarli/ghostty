@@ -250,10 +250,10 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     ) orelse (config.renderer != .software);
 
     if (config.renderer == .software) {
-        if (config.app_runtime != .wayland) {
-            @panic("-Drenderer=software requires -Dapp-runtime=wayland");
+        if (config.app_runtime != .wayland and config.app_runtime != .host) {
+            @panic("-Drenderer=software requires -Dapp-runtime=wayland or host");
         }
-        if (target.result.os.tag != .linux) {
+        if (target.result.os.tag != .linux and config.app_runtime != .host) {
             @panic("-Drenderer=software is only supported on Linux");
         }
     }

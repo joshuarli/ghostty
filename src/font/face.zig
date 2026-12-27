@@ -65,7 +65,7 @@ pub const DesiredSize = struct {
             .{ .name = "GhosttyFontDesiredSize" },
         ),
 
-        .none, .wayland => void,
+        .none, .wayland, .host => void,
     };
 };
 

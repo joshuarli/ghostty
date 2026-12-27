@@ -751,7 +751,7 @@ pub const InitialSize = extern struct {
             .{ .name = "GhosttyApprtInitialSize" },
         ),
 
-        .none, .wayland => void,
+        .none, .wayland, .host => void,
     };
 };
 
