@@ -1,5 +1,4 @@
 const std = @import("std");
-const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const assert = @import("../quirks.zig").inlineAssert;
 const fontconfig = @import("fontconfig");
@@ -10,9 +9,7 @@ const Collection = @import("main.zig").Collection;
 const DeferredFace = @import("main.zig").DeferredFace;
 const Face = @import("main.zig").Face;
 const Library = @import("main.zig").Library;
-const Presentation = @import("main.zig").Presentation;
 const Variation = @import("main.zig").face.Variation;
-const global = @import("../global.zig");
 const rust_fontconfig = @import("rust_fontconfig.zig");
 
 const log = std.log.scoped(.discovery);
