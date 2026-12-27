@@ -180,8 +180,8 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     config.simd = b.option(
         bool,
         "simd",
-        "Build with SIMD-accelerated code paths. Results in significant performance improvements.",
-    ) orelse true;
+        "Use simdutf and Highway. Enabled by default except for the private host engine.",
+    ) orelse (config.app_runtime != .host);
 
     //---------------------------------------------------------------
     // Ghostty Exe Properties
