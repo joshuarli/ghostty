@@ -5,7 +5,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const options = @import("build_options");
-const assert = std.debug.assert;
 const apprt = @import("apprt.zig");
 const font = @import("font/main.zig");
 const rendererpkg = @import("renderer.zig");
@@ -75,16 +74,7 @@ pub const Artifact = enum {
     /// Embeddable library
     lib,
 
-    /// The WASM-targeted module.
-    wasm_module,
-
     pub fn detect() Artifact {
-        if (builtin.target.cpu.arch.isWasm()) {
-            assert(builtin.output_mode == .Obj);
-            assert(builtin.link_mode == .Static);
-            return .wasm_module;
-        }
-
         return switch (builtin.output_mode) {
             .Exe => .exe,
             .Lib => .lib,

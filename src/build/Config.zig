@@ -752,7 +752,7 @@ pub fn genericMacOSTarget(
 }
 
 /// The possible entrypoints for the exe artifact. This has no effect on
-/// other artifact types (i.e. lib, wasm_module).
+/// library builds.
 ///
 /// The whole existence of this enum is to workaround the fact that Zig
 /// doesn't allow the main function to be in a file in a subdirctory
