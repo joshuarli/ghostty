@@ -6,6 +6,7 @@ const wl = wayland.client.wl;
 const xkbcommon = @import("xkbcommon");
 const input = @import("../../input.zig");
 const keycodes = @import("../../input/keycodes.zig");
+const keysyms = input.keysym;
 const global = @import("../../global.zig");
 const KeyRepeat = @import("key_repeat.zig").KeyRepeat;
 
@@ -37,21 +38,11 @@ pub const Seat = struct {
     xkb_ctx: ?*xkbcommon.xkb_context = null,
     xkb_keymap: ?*xkbcommon.xkb_keymap = null,
     xkb_state: ?*xkbcommon.xkb_state = null,
-    xkb_mods: ModIndices = .{},
 
     pointer_x: f64 = 0,
     pointer_y: f64 = 0,
     axis_h: f64 = 0,
     axis_v: f64 = 0,
-
-    const ModIndices = struct {
-        shift: xkbcommon.xkb_mod_index_t = 0,
-        ctrl: xkbcommon.xkb_mod_index_t = 0,
-        alt: xkbcommon.xkb_mod_index_t = 0,
-        super: xkbcommon.xkb_mod_index_t = 0,
-        caps: xkbcommon.xkb_mod_index_t = 0,
-        num: xkbcommon.xkb_mod_index_t = 0,
-    };
 
     pub fn init(alloc: Allocator, seat: *wl.Seat, events: SeatEvents) !*Seat {
         const self = try alloc.create(Seat);
@@ -90,9 +81,10 @@ pub const Seat = struct {
     fn emitKey(self: *Seat, keycode: u32, action: input.Action) void {
         const state = self.xkb_state orelse return;
         const keysym = xkbcommon.xkb_state_key_get_one_sym(state, keycode);
-        var utf8_buf: [8]u8 = undefined;
-        const utf8_len = xkbcommon.xkb_state_key_get_utf8(state, keycode, &utf8_buf, utf8_buf.len);
-        const utf8: []const u8 = if (utf8_len > 0) utf8_buf[0..@intCast(utf8_len)] else "";
+        const unshifted = self.unshiftedCodepoint(keycode);
+        const text = printable(keysym);
+        var utf8_buf: [4]u8 = undefined;
+        const utf8_len = if (text != 0) std.unicode.utf8Encode(text, &utf8_buf) catch 0 else 0;
 
         const physical: input.Key = for (keycodes.entries) |entry| {
             if (entry.native == keycode) break entry.key;
@@ -100,14 +92,34 @@ pub const Seat = struct {
 
         const ev = input.KeyEvent{
             .action = action,
-            .key = physical,
+            .key = keysyms.logical(physical, keysym, unshifted),
             .mods = self.mods,
-            .consumed_mods = .{},
+            .consumed_mods = .{
+                .shift = self.consumed(keycode, xkbcommon.XKB_MOD_NAME_SHIFT),
+                .alt = self.consumed(keycode, xkbcommon.XKB_MOD_NAME_ALT),
+            },
             .composing = false,
-            .utf8 = utf8,
-            .unshifted_codepoint = unshiftedCodepoint(keysym),
+            .utf8 = utf8_buf[0..utf8_len],
+            .unshifted_codepoint = unshifted,
         };
         if (self.events.key_fn) |f| _ = f(self.events.key_ud, ev);
+    }
+
+    /// Whether the key considers the modifier, held or not, to choose its character.
+    fn consumed(self: *const Seat, keycode: u32, name: [*:0]const u8) bool {
+        const mod = xkbcommon.xkb_keymap_mod_get_index(self.xkb_keymap, name);
+        return xkbcommon.xkb_state_mod_index_is_consumed(self.xkb_state, keycode, mod) == 1;
+    }
+
+    /// The character that the key types without modifiers, or zero.
+    fn unshiftedCodepoint(self: *const Seat, keycode: u32) u21 {
+        const keymap = self.xkb_keymap orelse return 0;
+        const state = self.xkb_state orelse return 0;
+        const layout = xkbcommon.xkb_state_key_get_layout(state, keycode);
+        if (layout == xkbcommon.XKB_LAYOUT_INVALID) return 0;
+        var syms: [*c]const xkbcommon.xkb_keysym_t = null;
+        const len = xkbcommon.xkb_keymap_key_get_syms_by_level(keymap, keycode, layout, 0, &syms);
+        return if (len == 1) printable(syms[0]) else 0;
     }
 
     fn updateMods(self: *Seat) void {
@@ -272,15 +284,12 @@ fn nowMs() i64 {
     return std.Io.Timestamp.now(global.io(), .awake).toMilliseconds();
 }
 
-fn unshiftedCodepoint(keysym: u32) u21 {
-    if (keysym >= 0x20 and keysym <= 0x7e) {
-        var c = keysym;
-        if (c >= 'A' and c <= 'Z') c += 32;
-        return @intCast(c);
-    }
-    if (keysym >= 0x1000000) return 0;
-    if (keysym <= 0x10ffff) return @intCast(keysym);
-    return 0;
+/// The character that a keysym types. The encoders derive control characters
+/// from the key and its modifiers, so those are not text.
+fn printable(keysym: u32) u21 {
+    const cp = xkbcommon.xkb_keysym_to_utf32(keysym);
+    if (cp < 0x20 or (cp >= 0x7f and cp < 0xa0) or cp > 0x10ffff) return 0;
+    return @intCast(cp);
 }
 
 fn onPointerEvent(
@@ -337,11 +346,84 @@ fn onPointerEvent(
     }
 }
 
-test "unshifted codepoint folds ASCII upper to lower" {
+test "keys follow the keymap" {
     const testing = std.testing;
-    try testing.expectEqual(@as(u21, 'a'), unshiftedCodepoint('A'));
-    try testing.expectEqual(@as(u21, 'z'), unshiftedCodepoint('z'));
-    try testing.expectEqual(@as(u21, '0'), unshiftedCodepoint('0'));
+    const ctx = xkbcommon.xkb_context_new(xkbcommon.XKB_CONTEXT_NO_DEFAULT_INCLUDES) orelse return error.XkbContextFailed;
+    // Keycodes are those of Q, Escape and F1. The keymap types a, A and @ with
+    // the first, and turns the others into b and Up.
+    const text =
+        \\xkb_keymap {
+        \\  xkb_keycodes { <Q> = 24; <ESC> = 9; <F1> = 67; };
+        \\  xkb_types {
+        \\    virtual_modifiers LevelThree;
+        \\    type "ONE_LEVEL" { modifiers = none; };
+        \\    type "TEXT" {
+        \\      modifiers = Shift+Mod5;
+        \\      map[Shift] = 2;
+        \\      map[Mod5] = 3;
+        \\    };
+        \\  };
+        \\  xkb_compat { };
+        \\  xkb_symbols {
+        \\    key <Q> { type = "TEXT", [ a, A, at ] };
+        \\    key <ESC> { type = "ONE_LEVEL", [ b ] };
+        \\    key <F1> { type = "ONE_LEVEL", [ Up ] };
+        \\  };
+        \\};
+    ;
+    const Recorder = struct {
+        event: input.KeyEvent = .{},
+        utf8: [4]u8 = undefined,
+
+        fn onKey(ud: ?*anyopaque, event: input.KeyEvent) bool {
+            const self: *@This() = @ptrCast(@alignCast(ud.?));
+            self.event = event;
+            @memcpy(self.utf8[0..event.utf8.len], event.utf8);
+            self.event.utf8 = self.utf8[0..event.utf8.len];
+            return true;
+        }
+    };
+    var recorder: Recorder = .{};
+    var seat: Seat = .{
+        .alloc = testing.allocator,
+        .seat = undefined,
+        .events = .{ .key_fn = Recorder.onKey, .key_ud = &recorder },
+        .xkb_ctx = ctx,
+    };
+    defer {
+        if (seat.xkb_state) |s| xkbcommon.xkb_state_unref(s);
+        if (seat.xkb_keymap) |k| xkbcommon.xkb_keymap_unref(k);
+        xkbcommon.xkb_context_unref(ctx);
+    }
+    seat.xkb_keymap = xkbcommon.xkb_keymap_new_from_string(
+        ctx,
+        text,
+        xkbcommon.XKB_KEYMAP_FORMAT_TEXT_V1,
+        xkbcommon.XKB_KEYMAP_COMPILE_NO_FLAGS,
+    ) orelse return error.XkbKeymapFailed;
+    seat.xkb_state = xkbcommon.xkb_state_new(seat.xkb_keymap) orelse return error.XkbStateFailed;
+
+    const Case = struct { u32, u32, input.Key, []const u8, u21, input.Mods };
+    for ([_]Case{
+        .{ 24, 0, .key_q, "a", 'a', .{} },
+        .{ 24, 1 << 0, .key_q, "A", 'a', .{ .shift = true } },
+        .{ 24, 1 << 2, .key_q, "a", 'a', .{ .ctrl = true } },
+        .{ 24, 1 << 3, .key_q, "a", 'a', .{ .alt = true } },
+        .{ 24, 1 << 7, .key_q, "@", 'a', .{} },
+        .{ 9, 0, .unidentified, "b", 'b', .{} },
+        .{ 67, 1 << 2, .arrow_up, "", 0, .{ .ctrl = true } },
+    }) |case| {
+        const keycode, const mask, const key, const utf8, const unshifted, const mods = case;
+        _ = xkbcommon.xkb_state_update_mask(seat.xkb_state, mask, 0, 0, 0, 0, 0);
+        seat.updateMods();
+        seat.emitKey(keycode, .press);
+        try testing.expectEqual(key, recorder.event.key);
+        try testing.expectEqualStrings(utf8, recorder.event.utf8);
+        try testing.expectEqual(unshifted, recorder.event.unshifted_codepoint);
+        try testing.expectEqual(mods, recorder.event.mods);
+        try testing.expectEqual(keycode == 24, recorder.event.consumed_mods.shift);
+        try testing.expect(!recorder.event.consumed_mods.alt);
+    }
 }
 
 test "linux xkb keycode maps to physical key" {
