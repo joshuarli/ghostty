@@ -282,6 +282,9 @@ pub fn build(b: *std.Build) !void {
     if (config.app_runtime == .host) {
         const engine = try buildpkg.GhosttyLib.initStatic(b, &deps);
         engine.install("libghostty-engine.a");
+        if (resources) |v| b.getInstallStep().dependOn(
+            &b.addInstallFile(v.terminfo_source, "share/ghostty.terminfo").step,
+        );
     } else if (config.app_runtime != .none) {
         if (config.emit_exe) {
             exe.install();

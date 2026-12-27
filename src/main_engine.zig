@@ -28,7 +28,7 @@ const log = std.log.scoped(.engine);
 pub const std_options = @import("main_ghostty.zig").std_options;
 
 /// Changes whenever a function signature or struct layout here changes.
-pub const abi_version: u32 = 5;
+pub const abi_version: u32 = 6;
 
 pub const Status = enum(c_int) {
     ok = 0,
@@ -48,9 +48,12 @@ pub const Options = extern struct {
     height: u32,
     /// Physical pixels per logical pixel.
     scale: f32,
-    /// Program and arguments. Copied.
+    /// Program and arguments, or none for the user's login shell. Copied.
     argv: [*]const [*:0]const u8,
     argc: usize,
+    /// A compiled terminfo database that describes xterm-ghostty. Programs
+    /// see xterm-256color without one. Copied.
+    terminfo: ?[*:0]const u8,
     /// Play key sounds and answer ghostty mute. The host plays the macOS bell.
     sound: bool,
     /// Draw the CRT effect. Without it frames hold plain terminal pixels.
@@ -186,8 +189,14 @@ fn hostConfig(gpa: std.mem.Allocator, opts: *const Options) !Config {
         if (opts.native_layer) "--window-vsync=true" else "--window-vsync=false",
         if (opts.native_layer) "--window-colorspace=srgb" else "--window-colorspace=display-p3",
         if (opts.crt_effect) "--crt-effect=true" else "--crt-effect=false",
-        "-e",
     });
+    const terminfo: ?[]const u8 = if (opts.terminfo) |dir|
+        try std.fmt.allocPrint(gpa, "--env=TERMINFO={s}", .{dir})
+    else
+        null;
+    defer if (terminfo) |arg| gpa.free(arg);
+    if (terminfo) |arg| try args.appendSlice(gpa, &.{ "--env=TERM=xterm-ghostty", arg });
+    if (opts.argc > 0) try args.append(gpa, "-e");
     for (opts.argv[0..opts.argc]) |arg| try args.append(gpa, std.mem.span(arg));
     var iter = cli_args.sliceIterator(args.items);
     try config.loadIter(gpa, &iter);
@@ -228,7 +237,7 @@ export fn ghostty_engine_new(opts: *const Options, out: *?*Engine) Status {
     out.* = null;
     if (opts.abi_version != abi_version or
         (opts.native_layer and build_config.renderer != .metal) or
-        opts.width == 0 or opts.height == 0 or opts.argc == 0 or
+        opts.width == 0 or opts.height == 0 or
         !(std.math.isFinite(opts.scale) and opts.scale > 0)) return .invalid_argument;
     if (live.swap(true, .acq_rel)) return .already_exists;
 

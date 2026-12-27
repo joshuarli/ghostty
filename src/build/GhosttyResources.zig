@@ -8,6 +8,9 @@ const SharedDeps = @import("SharedDeps.zig");
 
 steps: []*std.Build.Step,
 
+/// The terminfo entry in source form, for tic.
+terminfo_source: std.Build.LazyPath,
+
 pub fn init(b: *std.Build, cfg: *const Config, deps: *const SharedDeps) !GhosttyResources {
     var steps: std.ArrayList(*std.Build.Step) = .empty;
     errdefer steps.deinit(b.allocator);
@@ -38,7 +41,7 @@ pub fn init(b: *std.Build, cfg: *const Config, deps: *const SharedDeps) !Ghostty
     build_data_exe.root_module.addOptions("build_data_options", build_data_options);
 
     // Terminfo
-    terminfo: {
+    const terminfo_source = terminfo: {
         const os_tag = cfg.target.result.os.tag;
         const terminfo_share_dir = if (os_tag == .freebsd)
             "site-terminfo"
@@ -64,7 +67,7 @@ pub fn init(b: *std.Build, cfg: *const Config, deps: *const SharedDeps) !Ghostty
         }
 
         // Windows doesn't have the binaries below.
-        if (os_tag == .windows) break :terminfo;
+        if (os_tag == .windows) break :terminfo source;
 
         // Convert to termcap source format if thats helpful to people and
         // install it. The resulting value here is the termcap source in case
@@ -103,7 +106,9 @@ pub fn init(b: *std.Build, cfg: *const Config, deps: *const SharedDeps) !Ghostty
             });
             try steps.append(b.allocator, &install_step.step);
         }
-    }
+
+        break :terminfo source;
+    };
 
     // Shell-integration
     {
@@ -253,7 +258,7 @@ pub fn init(b: *std.Build, cfg: *const Config, deps: *const SharedDeps) !Ghostty
         &steps,
     );
 
-    return .{ .steps = steps.items };
+    return .{ .steps = steps.items, .terminfo_source = terminfo_source };
 }
 
 /// Add the resource files needed to make Ghostty a proper
