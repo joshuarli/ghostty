@@ -19,16 +19,20 @@ This is the single plan for this repository: all current and future work, and th
 - DB1 first cut done: the GTK runtime, Flatpak, Snap, D-Bus, systemd and gettext integration, and the translations are gone, and Linux builds default to the Wayland runtime. The macOS suite and the Linux aarch64 software suite pass, and the OpenGL release profile builds. The `gtk-*` configuration keys stay until DB5F.
 - On baseline x86_64 the CRT kernel called `floorf` once per pixel for each rounding, which no ARM measurement could show. Without that a full redraw takes 2.6 times less CPU time there: six of six interleaved pairs, under Rosetta, 1080p. ARM is unchanged at about 26 ms of CPU time per 1080p redraw. Latency is still unmeasured.
 - Next: the **Handoff** below. Benchmarks wait for a quiet host: the development Mac ran at load 59-87 during the rebase.
-- Resume prompt: "resume the dual terminal campaign" ("resume the roadmap" means the same): read this Status, the **Handoff** and XTTY's State, verify that `main` is clean and contains `e6ff6f2838`, then continue wave 2.
+- Resume with "resume the dual terminal campaign". Read this Status, the **Handoff** and XTTY's Status. Verify that both main branches are clean and Ghostty contains the revision in XTTY's `engine.lock`.
 
 ### Handoff (2026-12-27)
 
-DB1 landed through `ce8f39da71`. Only Linux and macOS are build targets. The Windows, FreeBSD, browser and iOS build paths, Sentry and Breakpad, the stock theme bundle and the graphical inspector are gone. The Swift bridge and C action tags changed together. Black Phosphor, local logging, the reader for existing reports and engine ABI v6 remain.
+DB1 cuts landed through `ce8f39da71`. Only Linux and macOS are build targets. The Windows, FreeBSD, browser and iOS build paths, Sentry and Breakpad, the stock theme bundle and the graphical inspector are gone. The Swift bridge and C action tags changed together. Black Phosphor, local logging, the reader for existing reports and engine ABI v6 remain.
 
 The macOS suite passed 4564 tests with 28 skips and Xcode passed 300 with one skip. Alpine aarch64 passed 4594 software tests with 42 skips and built OpenGL ReleaseFast. The local report reader was restored after the Mac suite began. Alpine verified empty and populated directories. The follow-up for subsecond timestamps passed the targeted Mac suite (80 tests). XTTY `370147e` pins `8d6f955aaf`. Its tests passed on macOS and both Linux architectures. All 138 reply and key cases agreed on aarch64 and emulated x86_64. The harness does not compare frames, mouse, clipboard or applications.
 
-1. **Finish the first XT6 cut** on `lane/host-zig` in both repositories. Ghostty `d857147d81` defaults to the in-tree Zig routines for the private host only. XTTY `4b2a2ea` pins it. The Mac tests and `zig build test-lib-vt -Dsimd=false` passed (3489 VT tests, 27 skips). All three engine archives lose ten objects including simdutf and Highway. Check XTTY `sh scripts/test-linux.sh ARCH` and `sh scripts/qualify.sh ARCH` on aarch64 and x86_64 before integration. Keep the standalone frontends accelerated.
-2. **Rest of wave 2** includes remaining Windows runtime code, DB5D and DB4. Keep rust_fontconfig until DB4 lands.
+Ghostty `8edeff6df5` also removed ConPTY and Windows TinyIo. The focused macOS run passed 232 tests with one skip, including EOF after the writer closes. The Linux suite above preceded this cleanup. XTTY's pin branches from the last combined qualification before the CLI age and POSIX cleanup commits.
+
+The first XT6 cut landed in Ghostty `c2e6b5a25f`. XTTY `4b2a2ea` pins `d857147d81` and uses the in-tree Zig routines instead of simdutf and Highway. Standalone Ghostty retains both. The Mac tests and `zig build test-lib-vt -Dsimd=false` passed (3489 VT tests, 27 skips). All three engine archives lose ten objects. Both Linux test suites passed and both comparisons matched all 138 cases. Throughput is unmeasured.
+
+1. **Continue DB1** with the remaining Windows process and IO paths in `src/Command.zig` and `src/termio/Exec.zig`. Preserve the Win32 terminal input protocol independently of host OS support. Run the platform suites and move the XTTY pin only after checking both Linux architectures with `sh scripts/test-linux.sh ARCH` and `sh scripts/qualify.sh ARCH` plus `make engine test` on macOS.
+2. **Rest of wave 2** includes DB5D and DB4. Pin no-history reference fixtures before removing search and history. Keep rust_fontconfig until DB4 lands.
 3. **XTTY's no-C closure** (XT6) can run at the same time, one library at a time, each judged by `make qualify`. Put frames into the comparison before the font libraries change.
 4. **Wave 3** as in **Sequence**, then DB6 and DB7, with a 24-hour soak for each release target.
 
