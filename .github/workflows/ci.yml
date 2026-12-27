@@ -1,0 +1,70 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: "ci-${{ github.workflow }}-${{ github.head_ref || github.run_id }}"
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+# The macOS tests are in test.yml. The release workflow requires them, and they
+# can be dispatched, but ordinary changes do not wait for a macOS runner.
+jobs:
+  linux:
+    name: Test (Linux ${{ matrix.arch }} musl)
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-26.04
+          - arch: aarch64
+            runner: ubuntu-26.04-arm
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # The Alpine container mounts zig from here because buildlib setup cannot run inside it.
+      - uses: laputa-systems/buildlib/setup@v0.17.0
+        with:
+          tools: zig
+          lock: .github/tools.lock.json
+          cache-dir: ${{ runner.temp }}/laputa-tools
+      - name: Restore and save Zig cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            .zig-cache
+            zig-pkg
+          key: zig-linux-${{ matrix.arch }}-${{ hashFiles('.github/tools.lock.json') }}-${{ hashFiles('build.zig.zon') }}-${{ github.sha }}
+          restore-keys: |
+            zig-linux-${{ matrix.arch }}-${{ hashFiles('.github/tools.lock.json') }}-${{ hashFiles('build.zig.zon') }}-
+            zig-linux-${{ matrix.arch }}-${{ hashFiles('.github/tools.lock.json') }}-
+      - name: Test in Alpine
+        run: docker run --rm -v "$PWD:/work" -v "$RUNNER_TEMP/laputa-tools:$RUNNER_TEMP/laputa-tools:ro" -e "OWNED_TOOLS_PATH=$(dirname "$(command -v zig)")" -w /work alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e dist/linux/test.sh
+
+  # The check that reports for the whole workflow.
+  gate:
+    name: gate
+    needs: [linux]
+    if: ${{ always() }}
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Fail unless every job passed
+        if: ${{ needs.linux.result != 'success' }}
+        run: exit 1
