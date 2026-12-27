@@ -838,7 +838,7 @@ const Subprocess = struct {
         // PID so nested instances and multiple Wayland windows target the app
         // that actually owns this terminal. No process-global setenv race.
         if (comptime builtin.os.tag == .macos or
-            (builtin.os.tag == .linux and build_config.app_runtime == .wayland))
+            (builtin.os.tag == .linux and (build_config.app_runtime == .wayland or build_config.app_runtime == .host)))
         {
             const mute_control = @import("../sound/control.zig");
             var pid_buffer: [16]u8 = undefined;

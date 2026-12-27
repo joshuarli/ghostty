@@ -145,6 +145,16 @@ pub fn renderDeviceOptions(_: *Surface) !renderer.Device.Options {
     return .{};
 }
 
+pub fn visibleText(self: *Surface, alloc: std.mem.Allocator) !?[:0]const u8 {
+    const core_surface = &self.core_surface;
+    core_surface.renderer_state.mutex.lockUncancelable(global.io());
+    defer core_surface.renderer_state.mutex.unlock(global.io());
+    const pages = &core_surface.renderer_state.terminal.screens.active.pages;
+    const end = pages.getBottomRight(.viewport) orelse return null;
+    const text = try core_surface.dumpTextLocked(alloc, .init(pages.getTopLeft(.viewport), end, false));
+    return text.text;
+}
+
 pub fn mouseMove(self: *Surface, pos: apprt.CursorPos, mods: input.Mods) !void {
     // macOS reports motion without movement when the title changes.
     if (std.meta.eql(self.cursor_pos, pos)) return;

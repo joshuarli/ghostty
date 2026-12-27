@@ -19,6 +19,7 @@ const cli_args = @import("cli.zig").args;
 const global = @import("global.zig");
 const input = @import("input.zig");
 const renderer = @import("renderer.zig");
+const soundpkg = @import("sound.zig");
 const host = apprt.host;
 
 const log = std.log.scoped(.engine);
@@ -26,7 +27,7 @@ const log = std.log.scoped(.engine);
 pub const std_options = @import("main_ghostty.zig").std_options;
 
 /// Changes whenever a function signature or struct layout here changes.
-pub const abi_version: u32 = 2;
+pub const abi_version: u32 = 3;
 
 pub const Status = enum(c_int) {
     ok = 0,
@@ -49,6 +50,8 @@ pub const Options = extern struct {
     /// Program and arguments. Copied.
     argv: [*]const [*:0]const u8,
     argc: usize,
+    /// Play key sounds and answer ghostty mute. The host plays the macOS bell.
+    sound: bool,
     wakeup: ?*const fn (?*anyopaque) callconv(.c) void,
     userdata: ?*anyopaque,
 };
@@ -77,6 +80,8 @@ pub const Snapshot = extern struct {
     close_requested: bool,
     /// Answer with paste, using empty text when there is none.
     paste_requested: bool,
+    /// A value of terminal.MouseShape.
+    mouse_shape: c_int,
 };
 
 /// Where the input method should place its window: the middle of the bottom
@@ -109,6 +114,7 @@ pub const Engine = struct {
     frame: ?renderer.Renderer.ExportedFrame = null,
     damage: std.ArrayList(Rect) = .empty,
     copied: ?[:0]const u8 = null,
+    text: ?[:0]const u8 = null,
 
     fn create(opts: *const Options) !*Engine {
         const alloc = global.alloc();
@@ -125,7 +131,7 @@ pub const Engine = struct {
             self.app.init(core_app, config, if (opts.wakeup) |func| .{
                 .func = func,
                 .userdata = opts.userdata,
-            } else null);
+            } else null, opts.sound);
         }
         errdefer self.app.terminate();
 
@@ -143,6 +149,7 @@ pub const Engine = struct {
         if (self.frame) |frame| frame.deinit();
         self.damage.deinit(alloc);
         if (self.copied) |text| alloc.free(text);
+        if (self.text) |text| alloc.free(text);
         self.app.terminate();
         self.core_app.destroy();
         alloc.destroy(self);
@@ -293,7 +300,29 @@ export fn ghostty_engine_snapshot(engine: *Engine, out: *Snapshot) void {
         .child_exited = surface.core_surface.child_exited,
         .close_requested = surface.close_requested or engine.app.quit_requested,
         .paste_requested = surface.paste_requested,
+        .mouse_shape = @backingInt(engine.app.mouse_shape),
     };
+}
+
+pub const TextKind = enum(c_int) { screen = 0, selection = 1 };
+
+/// The visible text, or the selected text, for accessibility. Reading it
+/// blocks the terminal, so do not poll it. Null when nothing is selected.
+export fn ghostty_engine_text(engine: *Engine, kind: c_int) Bytes {
+    const none: Bytes = .{ .ptr = null, .len = 0 };
+    const which = std.enums.fromInt(TextKind, kind) orelse return none;
+    const alloc = global.alloc();
+    const text = switch (which) {
+        .screen => engine.surface.visibleText(alloc),
+        .selection => engine.surface.core_surface.selectionString(alloc),
+    } catch |err| {
+        log.warn("reading text failed err={}", .{err});
+        return none;
+    };
+    if (engine.text) |old| alloc.free(old);
+    engine.text = text;
+    const bytes = text orelse return none;
+    return .{ .ptr = bytes.ptr, .len = bytes.len };
 }
 
 /// The title the program set. Null until it sets one.
@@ -316,6 +345,7 @@ export fn ghostty_engine_resize(engine: *Engine, width: u32, height: u32, scale:
 
 export fn ghostty_engine_focus(engine: *Engine, focused: bool) Status {
     engine.core_app.focusEvent(focused);
+    if (engine.app.sound) |sound| sound.setFocused(focused);
     engine.surface.core_surface.focusCallback(focused) catch |err| {
         log.err("focus failed err={}", .{err});
         return .failed;
@@ -337,6 +367,24 @@ export fn ghostty_engine_key(engine: *Engine, key: *const Key) Status {
     if (!std.unicode.utf8ValidateSlice(text)) return .invalid_argument;
     _ = engine.surface.core_surface.keyCallback(event) catch |err| {
         log.err("key failed err={}", .{err});
+        return .failed;
+    };
+    return .ok;
+}
+
+/// Report a physical key for its sound, before anything can consume the event.
+/// keycode is native. action is a value of sound.Action, and flags are the raw
+/// macOS event flags, which only the flags_changed action reads.
+export fn ghostty_engine_sound_key(engine: *Engine, keycode: u32, action: c_int, repeat: bool, flags: u64) void {
+    const sound = engine.app.sound orelse return;
+    const code = input.keycodes.macKeycode(physicalKey(keycode)) orelse return;
+    sound.key(code, std.enums.fromInt(soundpkg.Action, action) orelse return, repeat, flags);
+}
+
+/// Whether any part of the window can be seen. Rendering pauses while not.
+export fn ghostty_engine_visible(engine: *Engine, visible: bool) Status {
+    engine.surface.core_surface.occlusionCallback(visible) catch |err| {
+        log.err("visibility failed err={}", .{err});
         return .failed;
     };
     return .ok;

@@ -5,7 +5,10 @@ const apprt = @import("../../apprt.zig");
 const CoreApp = @import("../../App.zig");
 const Config = @import("../../config.zig").Config;
 const input = @import("../../input.zig");
+const soundpkg = @import("../../sound.zig");
+const sound_control = @import("../../sound/control.zig");
 const Surface = @import("Surface.zig");
+const MouseShape = @import("../../terminal/main.zig").MouseShape;
 
 pub const App = @This();
 
@@ -27,16 +30,43 @@ wake: ?Wakeup,
 /// Total bells rung since creation.
 bells: u64 = 0,
 quit_requested: bool = false,
+mouse_shape: MouseShape = .text,
 
 /// Created with the first key event because it is slow to create.
 keymap: ?Keymap = null,
 
-/// Takes ownership of config.
-pub fn init(self: *App, core_app: *CoreApp, config: Config, wake: ?Wakeup) void {
+/// Null when the host asked for silence or no device is usable.
+sound: ?*soundpkg.Sound = null,
+mute_state: sound_control.mute.State = .{},
+mute_server: ?*sound_control.Server = null,
+
+/// Takes ownership of config. self must not move afterwards.
+pub fn init(self: *App, core_app: *CoreApp, config: Config, wake: ?Wakeup, with_sound: bool) void {
     self.* = .{ .core_app = core_app, .config = config, .wake = wake };
+    if (!with_sound) return;
+    self.mute_server = sound_control.start(&self.mute_state);
+    self.sound = soundpkg.Sound.create(core_app.alloc, .{
+        .volume = @floatCast(config.@"keyboard-sound-volume".value),
+        .release = config.@"keyboard-sound-release",
+        .variation = config.@"keyboard-sound-variation",
+        .spatial = config.@"keyboard-sound-spatial",
+        .enabled = config.@"keyboard-sound" != .off,
+        .mute_state = &self.mute_state,
+        // The macOS bell is an AIFF file that only the host can play.
+        .bell = .{
+            .enabled = builtin.os.tag == .linux and config.@"bell-features".audio,
+            .volume = @floatCast(config.@"bell-audio-volume"),
+        },
+        .device = config.@"sound-device" orelse "",
+    }) catch |err| unavailable: {
+        log.warn("sound unavailable err={}", .{err});
+        break :unavailable null;
+    };
 }
 
 pub fn terminate(self: *App) void {
+    sound_control.stop(self.mute_server);
+    if (self.sound) |sound| sound.deinit();
     if (Keymap != void) if (self.keymap) |*keymap| keymap.deinit();
     self.config.deinit();
 }
@@ -67,7 +97,11 @@ pub fn performAction(
     switch (action) {
         .quit, .close_all_windows, .close_window => self.quit_requested = true,
         .render => self.wakeup(),
-        .ring_bell => self.bells +%= 1,
+        .ring_bell => {
+            self.bells +%= 1;
+            if (self.sound) |sound| sound.ringBell();
+        },
+        .mouse_shape => self.mouse_shape = value,
         .set_title => switch (target) {
             .app => return false,
             .surface => |surface| surface.rt_surface.setTitle(value.title),
