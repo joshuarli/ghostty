@@ -101,6 +101,7 @@ test {
     _ = @import("fraction.zig");
     _ = @import("hash_map.zig");
     _ = @import("mem.zig");
+    _ = @import("no_history_test.zig");
     _ = @import("ref_counted_set.zig");
     _ = @import("size.zig");
 }
