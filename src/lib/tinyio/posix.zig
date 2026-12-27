@@ -94,7 +94,6 @@ pub fn dirOpenFile(
             .OVERFLOW => return error.FileTooBig,
             .ISDIR => return error.IsDir,
             .LOOP => return error.SymLinkLoop,
-            // FreeBSD reports O_NOFOLLOW on a symlink as EMLINK, not ELOOP.
             .MLINK => return error.SymLinkLoop,
             .MFILE => return error.ProcessFdQuotaExceeded,
             .NAMETOOLONG => return error.NameTooLong,
@@ -341,23 +340,6 @@ fn realPathFd(fd: posix.fd_t, out_buffer: []u8) File.RealPathError!usize {
             }
         },
 
-        .freebsd => {
-            var k_file: std.c.kinfo_file = undefined;
-            k_file.structsize = std.c.KINFO_FILE_SIZE;
-            while (true) {
-                switch (posix.errno(std.c.fcntl(fd, std.c.F.KINFO, @intFromPtr(&k_file)))) {
-                    .SUCCESS => break,
-                    .INTR => continue,
-                    .BADF => return error.FileNotFound,
-                    else => |err| return posix.unexpectedErrno(err),
-                }
-            }
-            const len = std.mem.findScalar(u8, &k_file.path, 0) orelse k_file.path.len;
-            if (len == 0) return error.NameTooLong;
-            @memcpy(out_buffer[0..len], k_file.path[0..len]);
-            return len;
-        },
-
         else => return error.OperationUnsupported,
     }
 }
@@ -437,7 +419,7 @@ pub fn dirDeleteFile(
             // Some systems return EPERM when trying to delete a directory;
             // stat to disambiguate from a real permission error.
             .PERM => switch (builtin.target.os.tag) {
-                .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos, .freebsd, .netbsd, .dragonfly, .openbsd, .illumos => {
+                .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos, .netbsd, .dragonfly, .openbsd, .illumos => {
                     var st = std.mem.zeroes(posix.Stat);
                     while (true) {
                         switch (posix.errno(fstatat_sym(
@@ -520,30 +502,6 @@ pub fn futexWaitInner(ptr: *const u32, expected: u32, timeout_ns: ?u64) void {
             }
         },
 
-        .freebsd => {
-            const flags = @backingInt(std.c.UMTX_OP.WAIT_UINT_PRIVATE);
-            var tm_size: usize = 0;
-            var tm: std.c._umtx_time = undefined;
-            var tm_ptr: ?*const std.c._umtx_time = null;
-            if (timeout_ns) |ns| {
-                tm_ptr = &tm;
-                tm_size = @sizeOf(@TypeOf(tm));
-                tm.flags = 0; // relative time
-                tm.clockid = .MONOTONIC;
-                tm.timeout = .{
-                    .sec = @intCast(ns / std.time.ns_per_s),
-                    .nsec = @intCast(ns % std.time.ns_per_s),
-                };
-            }
-            _ = std.c._umtx_op(
-                @intFromPtr(ptr),
-                flags,
-                @as(c_ulong, expected),
-                tm_size,
-                @intFromPtr(tm_ptr),
-            );
-        },
-
         else => {
             // Portable fallback: futex waits may wake spuriously, so a
             // bounded sleep is a valid (if inefficient) implementation.
@@ -591,16 +549,6 @@ pub fn futexWake(userdata: ?*anyopaque, ptr: *const u32, max_waiters: u32) void 
                     else => return,
                 }
             }
-        },
-
-        .freebsd => {
-            _ = std.c._umtx_op(
-                @intFromPtr(ptr),
-                @backingInt(std.c.UMTX_OP.WAKE_PRIVATE),
-                @min(max_waiters, std.math.maxInt(c_ulong)),
-                0,
-                0,
-            );
         },
 
         // Portable fallback waiters poll with a timeout; nothing to do.

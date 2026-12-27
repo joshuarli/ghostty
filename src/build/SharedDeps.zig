@@ -207,7 +207,6 @@ pub fn add(
 
     // C imports needed to manage/create PTYs
     switch (target.result.os.tag) {
-        .freebsd,
         .linux,
         .macos,
         => {

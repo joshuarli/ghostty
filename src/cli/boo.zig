@@ -180,7 +180,7 @@ pub fn run(gpa: Allocator) !u8 {
 
     // Disable on non-desktop systems.
     switch (builtin.target.os.tag) {
-        .windows, .macos, .linux, .freebsd => {},
+        .windows, .macos, .linux => {},
         else => return 1,
     }
 

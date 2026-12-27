@@ -99,23 +99,12 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
             );
         }
 
-        // On wasm, default to enabling the simd128 feature. Every
-        // browser engine has supported it since 2023 or earlier
-        // (Chrome 91, Firefox 89, Safari 16.4) and it is a large
-        // performance win for the terminal hot paths (50%+ on
-        // print-heavy VT streams). Only apply when no explicit CPU
-        // was requested; targets for exotic non-browser runtimes
-        // can opt out with `-Dcpu=generic`.
-        if (result.result.cpu.arch.isWasm() and
-            result.query.cpu_model == .determined_by_arch_os and
-            result.query.cpu_features_add.isEmpty() and
-            result.query.cpu_features_sub.isEmpty())
-        {
-            var query = result.query;
-            query.cpu_features_add.addFeature(
-                @backingInt(std.Target.wasm.Feature.simd128),
-            );
-            result = b.resolveTargetQuery(query);
+        switch (result.result.os.tag) {
+            .linux, .macos => {},
+            else => {
+                std.log.err("unsupported target {s}, expected Linux or macOS", .{@tagName(result.result.os.tag)});
+                return error.UnsupportedTarget;
+            },
         }
 
         // If we have no minimum OS version, we set the default based on
@@ -211,7 +200,7 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
         "Build with Sentry crash reporting. Default for macOS is true, false for any other system.",
     ) orelse sentry: {
         switch (target.result.os.tag) {
-            .macos, .ios => break :sentry true,
+            .macos => break :sentry true,
 
             // Note its false for linux because the crash reports on Linux
             // don't have much useful information.
@@ -223,14 +212,7 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
         bool,
         "simd",
         "Build with SIMD-accelerated code paths. Results in significant performance improvements.",
-    ) orelse simd: {
-        // We can't build our SIMD dependencies for Wasm or freestanding
-        // targets. Note that we may still use SIMD features in the Wasm-builds.
-        if (target.result.cpu.arch.isWasm() or
-            target.result.os.tag == .freestanding) break :simd false;
-
-        break :simd true;
-    };
+    ) orelse true;
 
     //---------------------------------------------------------------
     // Ghostty Exe Properties

@@ -11,7 +11,7 @@ pub const entries: []const Entry = entries: {
     const native_idx = switch (builtin.target.os.tag) {
         .ios, .macos => 4, // mac
         .windows => 3, // win
-        .freebsd, .linux => 2, // xkb
+        .linux => 2, // xkb
         else => @compileError("unsupported platform"),
     };
 

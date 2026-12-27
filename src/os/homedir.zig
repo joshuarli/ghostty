@@ -12,7 +12,7 @@ const Error = error{
 /// is generally an expensive process so the value should be cached.
 pub inline fn home(io: std.Io, environ_map: *const std.process.Environ.Map, buf: []u8) !?[]const u8 {
     return switch (builtin.target.os.tag) {
-        .linux, .freebsd, .macos => try homeUnix(io, environ_map, buf),
+        .linux, .macos => try homeUnix(io, environ_map, buf),
         .windows => homeWindows(environ_map, buf) catch return error.BufferTooSmall,
 
         // iOS doesn't have a user-writable home directory
@@ -104,7 +104,7 @@ pub fn expandHome(
     buf: []u8,
 ) ExpandError![]const u8 {
     return switch (builtin.target.os.tag) {
-        .linux, .freebsd, .macos => try expandHomeUnix(io, environ_map, path, buf),
+        .linux, .macos => try expandHomeUnix(io, environ_map, path, buf),
 
         // `~/` is not an idiom generally used on Windows
         .windows => return path,

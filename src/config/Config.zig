@@ -2576,7 +2576,7 @@ keybind: Keybinds = .{},
 ///   (Available since: 1.4.0)
 ///
 /// For backward compatibility and convenience, a value of `true` is the same
-/// as `primary` on Linux, FreeBSD, and macOS and `clipboard` elsewhere, and
+/// as `primary` on Linux and macOS and `clipboard` elsewhere, and
 /// `false` is an alias for `none`.
 ///
 /// The default value is `none`.
@@ -4459,7 +4459,7 @@ pub fn loadCliArgs(self: *Config, alloc_gpa: Allocator) !void {
         .windows => {},
 
         // Fast-path if we are Linux/BSD and have no args.
-        .linux, .freebsd => if (global.args().vector.len <= 1) return,
+        .linux => if (global.args().vector.len <= 1) return,
 
         // Everything else we have to at least try because it may
         // not use std.os.argv.
@@ -4477,7 +4477,7 @@ pub fn loadCliArgs(self: *Config, alloc_gpa: Allocator) !void {
     //     styling, etc. based on the command.
     //
     // See: https://github.com/Vladimir-csp/xdg-terminal-exec
-    if ((comptime builtin.target.os.tag == .linux) or (comptime builtin.target.os.tag == .freebsd)) {
+    if (comptime builtin.target.os.tag == .linux) {
         if (internal_os.xdg.parseTerminalExec(global.args().vector)) |args| {
             const arena_alloc = self._arena.?.allocator();
 
@@ -5269,7 +5269,7 @@ fn compatCopyOnSelect(
         // platform has one (including the macOS app's private selection
         // pasteboard) and the system clipboard otherwise.
         self.@"copy-on-select" = switch (builtin.target.os.tag) {
-            .linux, .freebsd, .macos => .primary,
+            .linux, .macos => .primary,
             else => .clipboard,
         };
         return true;
@@ -11611,7 +11611,7 @@ test "compatibility: copy-on-select true and false" {
 
         try testing.expectEqual(
             @as(CopyOnSelect, switch (builtin.target.os.tag) {
-                .linux, .freebsd, .macos => .primary,
+                .linux, .macos => .primary,
                 else => .clipboard,
             }),
             cfg.@"copy-on-select",
