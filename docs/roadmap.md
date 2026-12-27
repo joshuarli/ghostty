@@ -13,13 +13,38 @@ This is the single plan for this repository: all current and future work, and th
 - Fixed on the way, for every runtime: on Linux the last output of a command that exits at once was never drawn, because the read thread left on hangup with data still queued.
 - Known differences to settle in the native Linux frontend: it confirms every paste by itself and never sets a pointer shape. XTTY asks before an unsafe paste and sets the shape.
 - Unverified at the oracle: `host/wayland-vm/vm.sh test`, x86_64 Linux, the GTK and OpenGL profiles, real hardware. M2 at `1dfca6c9f` is the last VM acceptance.
-- Parked branches: none recorded.
+- Parked branch: `wip/vt-packaging` at `ce930a0072`, one commit on `f322936891`, the DB5E cut. It deletes Nix, the public libghostty-vt C API, headers and packaging, the examples and the FreeBSD VM scripts: 330 files, 98,571 lines. The internal `ghostty-vt` Zig module stays for `test-lib-vt`, the fuzz targets and esctest. On macOS `zig build test-lib-vt`, the CRT tests and the engine build exit 0. Nothing else ran on it and nobody reviewed it.
 - The harness runs: `make qualify` in XTTY compares this fork at the revision in XTTY's `engine.lock` with the oracle, XTTY and foot, against replies written from the specifications. It found that the native Linux frontend misread the keymap: Ctrl and Alt combinations, German and French layouts, and virtual keyboards. Fixed, with a test in `seat.zig`. The only difference left is LNM, which upstream applies to the Return key alone.
 - `+show-terminfo` prints the terminfo source, for the usr installer's move away from the `+ssh` trick (DB5G).
 - DB1 first cut done: the GTK runtime, Flatpak, Snap, D-Bus, systemd and gettext integration, and the translations are gone, and Linux builds default to the Wayland runtime. The macOS suite and the Linux aarch64 software suite pass, and the OpenGL release profile builds. The Nix files and `src/build/docker/debian` build only the GTK app, so they are broken until they go too, with DB5E. The `gtk-*` configuration keys stay until DB5F.
 - On baseline x86_64 the CRT kernel called `floorf` once per pixel for each rounding, which no ARM measurement could show. Without that a full redraw takes 2.6 times less CPU time there: six of six interleaved pairs, under Rosetta, 1080p. ARM is unchanged at about 26 ms of CPU time per 1080p redraw. Latency is still unmeasured.
-- Next: wave 2 in **Sequence**. Benchmarks wait for a quiet host: the development Mac ran at load 59-87 during the rebase.
-- Resume prompt: "resume the roadmap" ("resume the campaign" means the same); start DB0 from a clean tree; first verify HEAD and run `sh host/wayland-vm/vm.sh test`.
+- Next: the **Handoff** below. Benchmarks wait for a quiet host: the development Mac ran at load 59-87 during the rebase.
+- Resume prompt: "resume the dual terminal campaign" ("resume the roadmap" means the same): read this Status, the **Handoff** and XTTY's State, verify that `main` is clean and contains `f322936891`, then take step 1.
+
+### Handoff (2026-12-27)
+
+The work stopped at the owner's request, between two cuts. `main` in both repositories is clean and verified: XTTY's `engine.lock` pins `f322936891`, and with it XTTY's tests pass on macOS and on Linux aarch64 and x86_64 (emulated), and `make qualify` agrees on all 138 cases on both Linux architectures.
+
+1. **Finish DB5E** on `wip/vt-packaging`.
+   - Remove what still refers to the deleted files: `HACKING.md` (the Nix paragraph on ShellCheck, the Zig cache hash section, the Nix VM sections), `README.md` (GTK, libghostty-vt, `PACKAGING.md` and CMake links), `.envrc`, the Nix entry in `.github/pinact.yml`, `dist/linux/`, `src/terminal/compress/AGENTS.md`, `checkNixShell` and a comment in `src/build/GhosttyExe.zig`, comments in `include/ghostty.h` and `src/lib_vt.zig`, and `CODEOWNERS` entries for upstream teams.
+   - Check whether `src/lib/windows_dll.zig` and `src/quirks_memset.zig` still have a user.
+   - Then run: the full macOS suite, `zig build test-lib-vt`, `zig build -Dapp-runtime=host`, the Linux software suite, the OpenGL release build, and the builds of `test/fuzz-libghostty` and `test/esctest`. Get a review, merge, move XTTY's `engine.lock` to the new revision, and run in XTTY `make engine test`, `sh scripts/test-linux.sh` and `sh scripts/qualify.sh` for both architectures.
+2. **Rest of wave 2**, one commit per cut: Windows, FreeBSD, WASM and iOS paths; sentry and breakpad; the inspector with dcimgui; the stock themes; then DB5D and DB4. Keep rust_fontconfig until DB4 lands.
+3. **XTTY's no-C closure** (XT6) can run at the same time, one library at a time, each judged by `make qualify`. Put frames into the comparison before the font libraries change.
+4. **Wave 3** as in **Sequence**, then DB6 and DB7, with a 24-hour soak for each release target.
+
+What the runs taught:
+
+- The Linux suite needs a system font, or four font discovery tests fail. In an `alpine:3` container, set up as in XTTY's `scripts/oracle-container.sh`, add `font-dejavu fontconfig`.
+- Build the OpenGL profile without `-Dtarget`, which turns off the system library paths, and with `mesa-dev mesa-gles fontconfig-dev freetype-dev` installed.
+- Run one container job at a time. The container VM crashed under more.
+
+Needs the owner, and blocks a release only:
+
+- The right to redistribute the personal font (its GlassTTY origin).
+- A quiet Linux machine for the CRT latency at 1080p and 4K, and physical Linux hardware with a sound card.
+- A look at the macOS window on screen: the CRT effect, the start in full screen, opening the bundle from Finder, a real input method, VoiceOver and audible sound.
+- Whether XTTY should have CI. It has none.
 
 ## Sequence
 
