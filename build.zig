@@ -119,9 +119,8 @@ pub fn build(b: *std.Build) !void {
         bench.install();
     }
 
-    // Ghostty dist tarball
-    const dist = try buildpkg.GhosttyDist.init(b, &config);
-    {
+    if (!config.is_dep) {
+        const dist = try buildpkg.GhosttyDist.init(b, &config);
         const step = b.step("dist", "Build the dist tarball");
         step.dependOn(dist.install_step);
         const check_step = b.step("distcheck", "Install and validate the dist tarball");
