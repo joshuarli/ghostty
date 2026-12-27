@@ -148,3 +148,35 @@ test "no history: active area equals a terminal that keeps history" {
     // The comparison means nothing unless history actually accumulated.
     try testing.expect(saw_history);
 }
+
+/// Bytes of page memory after each of several rounds of output that fills pages.
+fn pageMemory(alloc: std.mem.Allocator, max_scrollback_bytes: ?usize, resize: bool) ![3]usize {
+    var t: Terminal = try .init(testing.io, alloc, .{
+        .cols = 80,
+        .rows = 24,
+        .max_scrollback_bytes = max_scrollback_bytes,
+    });
+    defer t.deinit(alloc);
+    var stream = t.vtStream();
+    defer stream.deinit();
+
+    var used: [3]usize = undefined;
+    for (&used) |*bytes| {
+        if (resize) try t.resize(alloc, .{ .cols = 33, .rows = 60 });
+        for (0..400) |_| stream.nextSlice("世界e\u{301}🙂 the quick brown fox\r\n");
+        if (resize) try t.resize(alloc, .{ .cols = 80, .rows = 24 });
+        bytes.* = t.screens.active.pages.page_size;
+    }
+    return used;
+}
+
+test "no history: sustained output and resizes keep the page memory constant" {
+    const alloc = testing.allocator;
+    for ([_]bool{ false, true }) |resize| {
+        const without = try pageMemory(alloc, 0, resize);
+        for (without[1..]) |bytes| try testing.expectEqual(without[0], bytes);
+        // The comparison means nothing unless the output is enough to fill pages.
+        const with = try pageMemory(alloc, null, resize);
+        try testing.expect(with[2] > with[0]);
+    }
+}
