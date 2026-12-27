@@ -37,8 +37,6 @@ pub fn initStatic(
             .omit_frame_pointer = deps.config.omitFramePointer(),
             .unwind_tables = if (deps.config.strip) .none else .sync,
             .link_libc = true,
-            // XTTY is a static position-independent executable.
-            .pic = if (deps.config.app_runtime == .host) true else null,
         }),
 
         // Fails on self-hosted x86_64 on macOS
@@ -65,6 +63,13 @@ pub fn initStatic(
     // build a combined archive.
     var lib_list = try deps.add(lib);
     try lib_list.append(b.allocator, lib.getEmittedBin());
+
+    // XTTY is a static position-independent executable.
+    if (deps.config.app_runtime == .host) {
+        for (lib.getCompileDependencies(false)) |compile| {
+            compile.root_module.pic = true;
+        }
+    }
 
     // Combine all archives into a single fat static library so
     // consumers only need to link one file.
