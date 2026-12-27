@@ -73,10 +73,6 @@ pub fn close(self: *Surface, _: bool) void {
     self.close_requested = true;
 }
 
-pub fn cgroup(_: *Surface) ?[]const u8 {
-    return null;
-}
-
 pub fn getTitle(self: *Surface) ?[:0]const u8 {
     return self.title;
 }

@@ -1419,13 +1419,6 @@ pub const Surface = struct {
 
             // Remove this so that running `ghostty` within Ghostty works.
             _ = env.orderedRemove("GHOSTTY_MAC_LAUNCH_SOURCE");
-
-            // If we were launched from the desktop then we want to
-            // remove the LANGUAGE env var so that we don't inherit
-            // our translation settings for Ghostty. If we aren't from
-            // the desktop then we didn't set our LANGUAGE var so we
-            // don't need to remove it.
-            if (internal_os.launchedFromDesktop()) _ = env.orderedRemove("LANGUAGE");
         }
 
         return env;

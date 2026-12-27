@@ -20,7 +20,7 @@ zig build test -Dapp-runtime=wayland -Drenderer=software -Dtest-filter=renderer
 
 zig build -Dapp-runtime=wayland -Drenderer=software \
   -Dtarget=x86_64-linux-musl -Doptimize=ReleaseFast -Dstrip=true \
-  -Demit-themes=false -Di18n=false -Dcpu=baseline
+  -Demit-themes=false -Dcpu=baseline
 
 file zig-out/bin/ghostty | tee file.txt
 grep -q "ELF 64-bit LSB.*x86-64" file.txt

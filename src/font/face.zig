@@ -1,6 +1,5 @@
 const std = @import("std");
 const builtin = @import("builtin");
-const build_config = @import("../build_config.zig");
 const options = @import("main.zig").options;
 const config = @import("../config.zig");
 const freetype = @import("face/freetype.zig");
@@ -57,16 +56,6 @@ pub const DesiredSize = struct {
         // 1 point = 1/72 inch
         return (self.points * @as(f32, @floatFromInt(self.ydpi))) / 72;
     }
-
-    /// Make this a valid gobject if we're in a GTK environment.
-    pub const getGObjectType = switch (build_config.app_runtime) {
-        .gtk => @import("gobject").ext.defineBoxed(
-            DesiredSize,
-            .{ .name = "GhosttyFontDesiredSize" },
-        ),
-
-        .none, .wayland, .host => void,
-    };
 };
 
 /// A font variation setting. The best documentation for this I know of

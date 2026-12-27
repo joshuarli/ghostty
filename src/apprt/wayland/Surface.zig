@@ -99,11 +99,6 @@ pub fn close(self: *Surface, process_active: bool) void {
     self.app.closeSurface(self);
 }
 
-pub fn cgroup(self: *Surface) ?[]const u8 {
-    _ = self;
-    return null;
-}
-
 pub fn getTitle(self: *Surface) ?[:0]const u8 {
     return self.title;
 }

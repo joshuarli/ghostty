@@ -91,9 +91,5 @@ loca = "loca"
 tio = "tio"
 WRONLY = "WRONLY"
 
-[type.po]
-extend-glob = ["*.po"]
-check-file = false
-
 [type.swift.extend-words]
 inout = "inout"

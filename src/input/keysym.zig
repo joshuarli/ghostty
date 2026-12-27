@@ -75,9 +75,7 @@ fn named(keysym: u32) ?Key {
 ///
 /// `unshifted` is the character the key types without modifiers, or zero.
 pub fn logical(physical: Key, keysym: u32, unshifted: u21) Key {
-    if (named(keysym)) |key| {
-        if (physical.shouldBeRemappable() or key.shouldBeRemappable()) return key;
-    }
+    if (named(keysym)) |key| return key;
     return switch (keysym) {
         // Modifiers that Key cannot name: ISO levels and groups, Mode_switch,
         // Shift_Lock, Meta and Hyper.

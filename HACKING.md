@@ -34,7 +34,6 @@ here:
 | `zig build run`                 | Runs Ghostty                                                                                                           |
 | `zig build run-valgrind`        | Runs Ghostty under Valgrind to [check for memory leaks](#checking-for-memory-leaks)                                    |
 | `zig build test`                | Runs unit tests (accepts `-Dtest-filter=<filter>` to only run tests whose name matches the filter)                     |
-| `zig build update-translations` | Updates Ghostty's translation strings (see the [Contributor's Guide on Localizing Ghostty](po/README_CONTRIBUTORS.md)) |
 | `zig build dist`                | Builds a source tarball                                                                                                |
 | `zig build distcheck`           | Builds and validates a source tarball                                                                                  |
 
@@ -166,10 +165,6 @@ To update it, you can run the following in the repository root:
 
 This will write out the `nix/zigCacheHash.nix` file with the updated hash
 that can then be committed and pushed to fix the builds.
-
-## Including and Updating Translations
-
-See the [Contributor's Guide](po/README_CONTRIBUTORS.md) for more details.
 
 ## Checking for Memory Leaks
 

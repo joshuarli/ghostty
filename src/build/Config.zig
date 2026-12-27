@@ -13,7 +13,6 @@ const XCFrameworkTarget = @import("xcframework.zig").Target;
 const WasmTarget = @import("../os/wasm/target.zig").Target;
 const expandPath = @import("../os/path.zig").expand;
 
-const gtk = @import("gtk.zig");
 const GitVersion = @import("GitVersion.zig");
 
 /// Standard build configuration options.
@@ -28,12 +27,9 @@ renderer: RendererBackend = .opengl,
 font_backend: FontBackend = .freetype,
 
 /// Feature flags
-x11: bool = false,
-wayland: bool = false,
 inspector: bool = true,
 sentry: bool = true,
 simd: bool = true,
-i18n: bool = true,
 wasm_shared: bool = true,
 
 /// Ghostty exe properties
@@ -56,8 +52,6 @@ strip_lib_vt: bool = false,
 patchelf: ?PatchElf = null,
 
 /// Artifacts
-flatpak: bool = false,
-snap: bool = false,
 emit_bench: bool = false,
 emit_docs: bool = false,
 emit_exe: bool = false,
@@ -198,11 +192,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     // one exists so this is hardcoded.
     const wasm_target: WasmTarget = .browser;
 
-    // Determine whether GTK supports X11 and Wayland. This is always safe
-    // to run even on non-Linux platforms because any failures result in
-    // defaults.
-    const gtk_targets = gtk.targets(b);
-
     // Grab the environment from build state
     const env = &b.graph.environ_map;
 
@@ -272,18 +261,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     //---------------------------------------------------------------
     // Feature Flags
 
-    config.flatpak = b.option(
-        bool,
-        "flatpak",
-        "Build for Flatpak (integrates with Flatpak APIs). Only has an effect targeting Linux.",
-    ) orelse false;
-
-    config.snap = b.option(
-        bool,
-        "snap",
-        "Build for Snap (do specific Snap operations). Only has an effect targeting Linux.",
-    ) orelse false;
-
     config.sentry = b.option(
         bool,
         "sentry",
@@ -310,28 +287,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
 
         break :simd true;
     };
-
-    config.wayland = b.option(
-        bool,
-        "gtk-wayland",
-        "Enables linking against Wayland libraries when using the GTK rendering backend.",
-    ) orelse gtk_targets.wayland;
-
-    config.x11 = b.option(
-        bool,
-        "gtk-x11",
-        "Enables linking against X11 libraries when using the GTK rendering backend.",
-    ) orelse gtk_targets.x11;
-
-    config.i18n = b.option(
-        bool,
-        "i18n",
-        "Enables gettext-based internationalization. Enabled by default only for macOS, and other Unix-like systems like Linux and FreeBSD when using glibc, but never for the host runtime.",
-    ) orelse (config.app_runtime != .host and switch (target.result.os.tag) {
-        .macos, .ios => true,
-        .linux, .freebsd => target.result.isGnuLibC(),
-        else => false,
-    });
 
     //---------------------------------------------------------------
     // Ghostty Exe Properties
@@ -688,45 +643,21 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     // show up properly in `--help`.
 
     {
-        // GTK's own libraries load the system freetype, harfbuzz,
-        // fontconfig, zlib and libpng (Pango alone uses the first three).
-        // If we also statically linked our own copies, the process would
-        // have two of each: the executable exports the functions of our
-        // copies that the system libraries call, so those calls would go
-        // to our copies and the rest to the system ones, with objects and
-        // global state passed between the two. So with GTK we always use
-        // the system libraries for any of these we link at all.
-        const is_gtk = config.app_runtime == .gtk;
-        for ([_]struct { []const u8, bool }{
-            .{ "freetype", is_gtk },
-            .{ "harfbuzz", is_gtk and config.font_backend.hasHarfbuzz() },
-            .{ "fontconfig", is_gtk and config.font_backend.hasFontconfig() },
-            .{ "zlib", is_gtk },
-            .{ "libpng", is_gtk },
-            .{ "oniguruma", false },
-        }) |entry| {
-            const dep, const gtk_requires_system = entry;
-            const system = b.systemIntegrationOption(dep, .{
-                .default = if (gtk_requires_system)
-                    true
-                else if (target.result.os.tag.isDarwin())
-                    // On macOS we don't want to use system libraries
-                    // because we generally want a fat binary. This can
-                    // be overridden with the `-fsys` flag.
-                    false
-                else
-                    // Otherwise use whatever the default is via the
-                    // system package mode.
-                    null,
+        for ([_][]const u8{
+            "freetype",
+            "harfbuzz",
+            "fontconfig",
+            "zlib",
+            "libpng",
+            "oniguruma",
+        }) |dep| {
+            _ = b.systemIntegrationOption(dep, .{
+                // On macOS we don't want to use system libraries
+                // because we generally want a fat binary. This can
+                // be overridden with the `-fsys` flag. Otherwise use
+                // whatever the default is via the system package mode.
+                .default = if (target.result.os.tag.isDarwin()) false else null,
             });
-            if (gtk_requires_system and !system) {
-                std.log.err(
-                    "the GTK application runtime requires the system {s} " ++
-                        "library, which GTK itself uses; remove -fno-sys={s}",
-                    .{ dep, dep },
-                );
-                return error.GtkRequiresSystemLibrary;
-            }
         }
 
         // These default to false because they're rarely available as
@@ -852,14 +783,9 @@ pub fn addLoaderArgs(self: *const Config, run: *std.Build.Step.Run) void {
 pub fn addOptions(self: *const Config, step: *std.Build.Step.Options) !void {
     // We need to break these down individual because addOption doesn't
     // support all types.
-    step.addOption(bool, "flatpak", self.flatpak);
-    step.addOption(bool, "snap", self.snap);
-    step.addOption(bool, "x11", self.x11);
-    step.addOption(bool, "wayland", self.wayland);
     step.addOption(bool, "inspector", self.inspector);
     step.addOption(bool, "sentry", self.sentry);
     step.addOption(bool, "simd", self.simd);
-    step.addOption(bool, "i18n", self.i18n);
     step.addOption(ApprtRuntime, "app_runtime", self.app_runtime);
     step.addOption(FontBackend, "font_backend", self.font_backend);
     step.addOption(RendererBackend, "renderer", self.renderer);
@@ -957,15 +883,12 @@ pub fn fromOptions() Config {
         .env = undefined,
 
         .version = options.app_version,
-        .flatpak = options.flatpak,
         .app_runtime = std.meta.stringToEnum(ApprtRuntime, @tagName(options.app_runtime)).?,
         .font_backend = std.meta.stringToEnum(FontBackend, @tagName(options.font_backend)).?,
         .renderer = std.meta.stringToEnum(RendererBackend, @tagName(options.renderer)).?,
-        .snap = options.snap,
         .exe_entrypoint = std.meta.stringToEnum(ExeEntrypoint, @tagName(options.exe_entrypoint)).?,
         .wasm_target = std.meta.stringToEnum(WasmTarget, @tagName(options.wasm_target)).?,
         .wasm_shared = options.wasm_shared,
-        .i18n = options.i18n,
         .inspector = options.inspector,
     };
 }

@@ -7,10 +7,6 @@ pub const Runtime = enum {
     /// This is only useful if you're only interested in the lib only (macOS).
     none,
 
-    /// GTK4. Rich windowed application. This uses a full GObject-based
-    /// approach to building the application.
-    gtk,
-
     /// Laputa. Minimal native Wayland frontend reusing the Ghostty
     /// core (terminal, renderer, config). Single window, no GTK,
     /// no X11, no D-Bus.
@@ -22,9 +18,7 @@ pub const Runtime = enum {
 
     pub fn default(target: std.Target) Runtime {
         return switch (target.os.tag) {
-            // The Linux and FreeBSD default is GTK because it is a full
-            // featured application.
-            .linux, .freebsd => .gtk,
+            .linux => .wayland,
             // Otherwise, we do NONE so we don't create an exe and we create
             // libghostty. On macOS, Xcode is used to build the app that links
             // to libghostty.

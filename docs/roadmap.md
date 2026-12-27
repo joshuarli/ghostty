@@ -16,6 +16,8 @@ This is the single plan for this repository: all current and future work, and th
 - Parked branches: none recorded.
 - The harness runs: `make qualify` in XTTY compares this fork at the revision in XTTY's `engine.lock` with the oracle, XTTY and foot, against replies written from the specifications. It found that the native Linux frontend misread the keymap: Ctrl and Alt combinations, German and French layouts, and virtual keyboards. Fixed, with a test in `seat.zig`. The only difference left is LNM, which upstream applies to the Return key alone.
 - `+show-terminfo` prints the terminfo source, for the usr installer's move away from the `+ssh` trick (DB5G).
+- DB1 first cut done: the GTK runtime, Flatpak, Snap, D-Bus, systemd and gettext integration, and the translations are gone, and Linux builds default to the Wayland runtime. The macOS suite and the Linux aarch64 software suite pass, and the OpenGL release profile builds. The Nix files and `src/build/docker/debian` build only the GTK app, so they are broken until they go too, with DB5E. The `gtk-*` configuration keys stay until DB5F.
+- On baseline x86_64 the CRT kernel called `floorf` once per pixel for each rounding, which no ARM measurement could show. Without that a full redraw takes 2.6 times less CPU time there: six of six interleaved pairs, under Rosetta, 1080p. ARM is unchanged at about 26 ms of CPU time per 1080p redraw. Latency is still unmeasured.
 - Next: wave 2 in **Sequence**. Benchmarks wait for a quiet host: the development Mac ran at load 59-87 during the rebase.
 - Resume prompt: "resume the roadmap" ("resume the campaign" means the same); start DB0 from a clean tree; first verify HEAD and run `sh host/wayland-vm/vm.sh test`.
 
@@ -23,7 +25,7 @@ This is the single plan for this repository: all current and future work, and th
 
 DB5 A–J are owner-approved (2026-12-26). XTTY owns the shared harness and fixture contract.
 
-1. Wave 1 is done except for the cost of the CRT kernel (DB3): count and profile the work of a full redraw now, and time it on a quiet Linux host when there is one. This comes before XTTY replaces any library; deletions go on meanwhile.
+1. Wave 1 is done except for the latency of the CRT kernel on a quiet Linux host (DB3).
 2. Wave 2, after the harness runs in both repositories: platform deletion (DB1), the search and history cut (DB5D), the embedded font (DB4). Each is judged by the harness, so none starts before it exists.
 3. Wave 3, after DB1 settles the build graph and DB-X fixes the ABI: the native macOS frontend (DB2), the compiled profile (DB5F), the CLI cut (DB5G).
 4. DB5I after DB3 parity, then DB6 and DB7.

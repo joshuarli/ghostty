@@ -36,12 +36,9 @@ pub const artifact = Artifact.detect();
 /// comments in BuildConfig for details on each.
 const config = BuildConfig.fromOptions();
 pub const exe_entrypoint = config.exe_entrypoint;
-pub const flatpak = options.flatpak;
-pub const snap = options.snap;
 pub const app_runtime: apprt.Runtime = config.app_runtime;
 pub const font_backend: font.Backend = config.font_backend;
 pub const renderer: rendererpkg.Backend = config.renderer;
-pub const i18n: bool = config.i18n;
 pub const inspector: bool = config.inspector;
 
 /// The bundle ID for the app. This is used in many places and is currently

@@ -30,7 +30,7 @@ Fork topic docs: [software Wayland profile](docs/SOFTWARE-WAYLAND.md), [keyboard
 
 - Shared Zig core: `src/`
 - macOS app: `macos/`
-- GTK (Linux and FreeBSD) app: `src/apprt/gtk`
+- Linux app: `src/apprt/wayland`
 
 ## Issue and PR Guidelines
 

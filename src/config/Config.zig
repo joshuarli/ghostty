@@ -4952,14 +4952,9 @@ pub fn finalize(self: *Config) !void {
     {
         if (self.command == null or wd == .home) command: {
             // First look up the command using the SHELL env var if needed.
-            // We don't do this in flatpak because SHELL in Flatpak is always
-            // set to /bin/sh.
             if (self.command) |cmd|
                 log.info("shell src=config value={}", .{cmd})
             else shell_env: {
-                // Flatpak always gets its shell from outside the sandbox
-                if (internal_os.isFlatpak()) break :shell_env;
-
                 // If we were launched from the desktop, our SHELL env var
                 // will represent our SHELL at login time. We only want to
                 // read from SHELL if we're in a probable CLI environment.
@@ -5027,23 +5022,6 @@ pub fn finalize(self: *Config) !void {
     }
     try wd.finalize(alloc);
     self.@"working-directory" = wd;
-
-    // Apprt-specific defaults
-    switch (build_config.app_runtime) {
-        .none, .wayland, .host => {},
-        .gtk => {
-            switch (self.@"gtk-single-instance") {
-                .true, .false => {},
-
-                // For detection, we assume single instance unless we're
-                // in a CLI environment, then we disable single instance.
-                .detect => self.@"gtk-single-instance" = if (probable_cli)
-                    .false
-                else
-                    .true,
-            }
-        },
-    }
 
     // Default our click interval
     if (self.@"click-repeat-interval" == 0 and
@@ -9109,16 +9087,8 @@ pub const RepeatableCommand = struct {
         try self.value.ensureUnusedCapacity(alloc, inputpkg.command.defaults.len);
         try self.value_c.ensureUnusedCapacity(alloc, inputpkg.command.defaults.len);
         for (inputpkg.command.defaults) |cmd| {
-            // Translation is currently a GTK-only feature. In particular,
-            // translating these shared strings for the embedded runtime gives
-            // the macOS app a localized command palette in an otherwise
-            // unlocalized UI.
-            const localized = if (comptime build_config.app_runtime == .gtk)
-                cmd.translated()
-            else
-                cmd;
-            self.value.appendAssumeCapacity(localized);
-            self.value_c.appendAssumeCapacity(try localized.cval(alloc));
+            self.value.appendAssumeCapacity(cmd);
+            self.value_c.appendAssumeCapacity(try cmd.cval(alloc));
         }
     }
 
@@ -9510,15 +9480,6 @@ pub const GtkToolbarStyle = enum {
 pub const GtkTitlebarStyle = enum(c_int) {
     native,
     tabs,
-
-    pub const getGObjectType = switch (build_config.app_runtime) {
-        .gtk => @import("gobject").ext.defineEnum(
-            GtkTitlebarStyle,
-            .{ .name = "GhosttyGtkTitlebarStyle" },
-        ),
-
-        .none, .wayland, .host => void,
-    };
 };
 
 /// See app-notifications
@@ -10237,16 +10198,6 @@ pub const WindowDecoration = enum(c_int) {
     client,
     server,
     none,
-
-    /// Make this a valid gobject if we're in a GTK environment.
-    pub const getGObjectType = switch (build_config.app_runtime) {
-        .gtk => @import("gobject").ext.defineEnum(
-            WindowDecoration,
-            .{ .name = "GhosttyConfigWindowDecoration" },
-        ),
-
-        .none, .wayland, .host => void,
-    };
 
     pub fn parseCLI(input_: ?[]const u8) !WindowDecoration {
         const input = input_ orelse return .auto;

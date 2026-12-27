@@ -35,12 +35,6 @@ const log = std.log.scoped(.io_exec);
 /// The termios poll rate in milliseconds.
 const TERMIOS_POLL_MS = 200;
 
-/// If we build with flatpak support then we have to keep track of
-/// a potential execution on the host.
-const FlatpakHostCommand = if (!build_config.flatpak) struct {
-    pub const Completion = struct {};
-} else internal_os.FlatpakHostCommand;
-
 /// The subprocess state for our exec backend.
 subprocess: Subprocess,
 
@@ -108,12 +102,6 @@ pub fn threadEnter(
         .fork_exec => |cmd| try xev.Process.init(
             cmd.pid orelse return error.ProcessNoPid,
         ),
-
-        // If we're executing via Flatpak then we can't do
-        // traditional process watching (its implemented
-        // as a special case in os/flatpak.zig) since the
-        // command is on the host.
-        .flatpak => null,
     } else return error.ProcessNotStarted;
     errdefer if (process) |*p| p.deinit();
 
@@ -162,21 +150,7 @@ pub fn threadEnter(
         termio.Termio.ThreadData,
         td,
         processExit,
-    ) else if (comptime build_config.flatpak) flatpak: {
-        switch (self.subprocess.process orelse break :flatpak) {
-            // If we're in flatpak and we have a flatpak command
-            // then we can run the special flatpak logic for watching.
-            .flatpak => |*c| c.waitXev(
-                td.loop,
-                &td.backend.exec.flatpak_wait_c,
-                termio.Termio.ThreadData,
-                td,
-                flatpakExit,
-            ),
-
-            .fork_exec => {},
-        }
-    }
+    );
 
     // Start our termios timer. We don't support this on Windows.
     // Fundamentally, we could support this on Windows so we're just
@@ -302,16 +276,6 @@ fn processExit(
     const exit_code = r catch unreachable;
     processExitCommon(td_.?, exit_code);
     return .disarm;
-}
-
-fn flatpakExit(
-    td_: ?*termio.Termio.ThreadData,
-    _: *xev.Loop,
-    _: *FlatpakHostCommand.Completion,
-    r: FlatpakHostCommand.WaitError!u8,
-) void {
-    const exit_code = r catch unreachable;
-    processExitCommon(td_.?, exit_code);
 }
 
 fn termiosTimer(
@@ -528,10 +492,6 @@ pub const ThreadData = struct {
     /// subsequently to wait for the data_stream to close.
     process_wait_c: xev.Completion = .{},
 
-    // The completion specific to Flatpak process waiting. If
-    // we aren't compiling with Flatpak support this is zero-sized.
-    flatpak_wait_c: FlatpakHostCommand.Completion = .{},
-
     /// Reader thread state
     read_thread: std.Thread,
     read_thread_pipe: posix.fd_t,
@@ -580,8 +540,6 @@ pub const Config = struct {
     resources_dir: ?[]const u8,
     term: []const u8,
 
-    rt_pre_exec_info: Command.RtPreExecInfo,
-    rt_post_fork_info: Command.RtPostForkInfo,
 };
 
 const Subprocess = struct {
@@ -596,16 +554,11 @@ const Subprocess = struct {
     pty: ?Pty = null,
     process: ?Process = null,
 
-    rt_pre_exec_info: Command.RtPreExecInfo,
-    rt_post_fork_info: Command.RtPostForkInfo,
 
     /// Union that represents the running process type.
     const Process = union(enum) {
         /// Standard POSIX fork/exec
         fork_exec: Command,
-
-        /// Flatpak DBus command
-        flatpak: FlatpakHostCommand,
     };
 
     const ArgsFormatter = struct {
@@ -669,13 +622,6 @@ const Subprocess = struct {
 
         // Add our binary to the path if we can find it.
         ghostty_path: {
-            // Skip this for flatpak since host cannot reach them
-            if ((comptime build_config.flatpak) and
-                internal_os.isFlatpak())
-            {
-                break :ghostty_path;
-            }
-
             var exe_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
             const exe_bin_path = exe_buf[0 .. std.process.executablePath(
                 global.io(),
@@ -894,8 +840,6 @@ const Subprocess = struct {
             .cwd = cwd,
             .args = args,
 
-            .rt_pre_exec_info = cfg.rt_pre_exec_info,
-            .rt_post_fork_info = cfg.rt_post_fork_info,
 
             // Should be initialized with initTerminal call.
             .grid_size = .{},
@@ -966,39 +910,6 @@ const Subprocess = struct {
         // This is important because our cwd can be set by the shell (OSC 7)
         // and we don't want to break new windows.
         const cwd: ?[:0]const u8 = if (self.cwd) |proposed| cwd: {
-            if ((comptime build_config.flatpak) and internal_os.isFlatpak()) {
-                // Flatpak sandboxing prevents access to certain reserved paths
-                // regardless of configured permissions. Perform a test spawn
-                // to get around this problem
-                //
-                // https://docs.flatpak.org/en/latest/sandbox-permissions.html#reserved-paths
-                log.info("flatpak detected, will use host command to verify cwd access", .{});
-                const dev_null = try std.Io.Dir.cwd().openFile(
-                    global.io(),
-                    "/dev/null",
-                    .{ .mode = .read_write },
-                );
-                defer dev_null.close(global.io());
-                var cmd: internal_os.FlatpakHostCommand = .{
-                    .argv = &[_][]const u8{
-                        "/bin/sh",
-                        "-c",
-                        ":",
-                    },
-                    .cwd = proposed,
-                    .stdin = dev_null.handle,
-                    .stdout = dev_null.handle,
-                    .stderr = dev_null.handle,
-                };
-                _ = cmd.spawn(alloc) catch |err| {
-                    log.warn("cannot spawn command at cwd, ignoring: {}", .{err});
-                    break :cwd null;
-                };
-                _ = try cmd.wait();
-
-                break :cwd proposed;
-            }
-
             if (std.Io.Dir.cwd().access(global.io(), proposed, .{})) {
                 break :cwd proposed;
             } else |err| {
@@ -1006,37 +917,6 @@ const Subprocess = struct {
                 break :cwd null;
             }
         } else null;
-
-        // In flatpak, we use the HostCommand to execute our shell.
-        if (internal_os.isFlatpak()) flatpak: {
-            if (comptime !build_config.flatpak) {
-                log.warn("flatpak detected, but flatpak support not built-in", .{});
-                break :flatpak;
-            }
-
-            // Flatpak command must have a stable pointer.
-            self.process = .{ .flatpak = .{
-                .argv = self.args,
-                .cwd = cwd,
-                .env = if (self.env) |*env| env else null,
-                .stdin = pty.slave,
-                .stdout = pty.slave,
-                .stderr = pty.slave,
-            } };
-            var cmd = &self.process.?.flatpak;
-            const pid = try cmd.spawn(alloc);
-            errdefer killCommandFlatpak(cmd);
-
-            log.info("started subcommand on host via flatpak API path={s} pid={}", .{
-                self.args[0],
-                pid,
-            });
-
-            return .{
-                .read = pty.master,
-                .write = pty.master,
-            };
-        }
 
         // Build our subcommand
         var cmd: Command = .{
@@ -1073,10 +953,6 @@ const Subprocess = struct {
                     break :f f.callback;
                 },
             },
-            .rt_pre_exec = if (comptime @hasDecl(apprt.runtime, "pre_exec")) apprt.runtime.pre_exec.preExec else null,
-            .rt_pre_exec_info = self.rt_pre_exec_info,
-            .rt_post_fork = if (comptime @hasDecl(apprt.runtime, "post_fork")) apprt.runtime.post_fork.postFork else null,
-            .rt_post_fork_info = self.rt_post_fork_info,
             .data = self,
         };
 
@@ -1139,13 +1015,6 @@ const Subprocess = struct {
                 // DO NOT call cmd.wait
                 killCommand(cmd) catch |err|
                     log.err("error sending SIGHUP to command, may hang: {}", .{err});
-            },
-
-            .flatpak => |*cmd| if (comptime build_config.flatpak) {
-                killCommandFlatpak(cmd) catch |err|
-                    log.err("error sending SIGHUP to command, may hang: {}", .{err});
-                _ = cmd.wait() catch |err|
-                    log.err("error waiting for command to exit: {}", .{err});
             },
         }
 
@@ -1269,12 +1138,6 @@ const Subprocess = struct {
 
             return pgid;
         }
-    }
-
-    /// Kill the underlying process started via Flatpak host command.
-    /// This sends a signal via the Flatpak API.
-    fn killCommandFlatpak(command: *FlatpakHostCommand) !void {
-        try command.signal(c.SIGHUP, true);
     }
 
     /// Get information about the process(es) running within the subprocess.
@@ -2041,7 +1904,6 @@ fn execCommand(
                 // to setup some environment variables that are important to
                 // have set.
                 try args.append(alloc, "/bin/sh");
-                if (internal_os.isFlatpak()) try args.append(alloc, "-l");
                 try args.append(alloc, "-c");
             }
 
@@ -2340,9 +2202,6 @@ test "init removes inherited terminal variables" {
     const testing = std.testing;
     const alloc = testing.allocator;
 
-    var config = try configpkg.Config.default(alloc);
-    defer config.deinit();
-
     var env: EnvMap = .init(alloc);
     {
         errdefer env.deinit();
@@ -2354,8 +2213,6 @@ test "init removes inherited terminal variables" {
         .env = env,
         .resources_dir = null,
         .term = "xterm-ghostty",
-        .rt_pre_exec_info = .init(&config),
-        .rt_post_fork_info = .init(&config),
     });
     defer exec.deinit();
 
@@ -2367,11 +2224,8 @@ test "init removes inherited terminal variables" {
 test "init frees the env when it fails" {
     const testing = std.testing;
 
-    var config = try configpkg.Config.default(testing.allocator);
-    defer config.deinit();
-
     const Run = struct {
-        fn initWithEnv(alloc: Allocator, cfg: *const configpkg.Config) !void {
+        fn initWithEnv(alloc: Allocator) !void {
             var env: EnvMap = .init(alloc);
             {
                 errdefer env.deinit();
@@ -2385,8 +2239,6 @@ test "init frees the env when it fails" {
                 .env = env,
                 .resources_dir = null,
                 .term = "xterm-ghostty",
-                .rt_pre_exec_info = .init(cfg),
-                .rt_post_fork_info = .init(cfg),
             });
             exec.deinit();
         }
@@ -2399,14 +2251,14 @@ test "init frees the env when it fails" {
     // Every run must still free all it allocated.
     const count = count: {
         var failing: testing.FailingAllocator = .init(testing.allocator, .{});
-        try Run.initWithEnv(failing.allocator(), &config);
+        try Run.initWithEnv(failing.allocator());
         break :count failing.alloc_index;
     };
     for (0..count) |fail_index| {
         var failing: testing.FailingAllocator = .init(testing.allocator, .{
             .fail_index = fail_index,
         });
-        Run.initWithEnv(failing.allocator(), &config) catch |err| switch (err) {
+        Run.initWithEnv(failing.allocator()) catch |err| switch (err) {
             error.OutOfMemory => {},
             else => return err,
         };

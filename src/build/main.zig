@@ -2,7 +2,6 @@
 //! and spaghetti, so this package extracts the build logic into smaller,
 //! more manageable pieces.
 
-pub const gtk = @import("gtk.zig");
 pub const Config = @import("Config.zig");
 pub const GitVersion = @import("GitVersion.zig");
 
@@ -15,7 +14,6 @@ pub const GhosttyFrameData = @import("GhosttyFrameData.zig");
 pub const GhosttyLib = @import("GhosttyLib.zig");
 pub const GhosttyLibVt = @import("GhosttyLibVt.zig");
 pub const GhosttyResources = @import("GhosttyResources.zig");
-pub const GhosttyI18n = @import("GhosttyI18n.zig");
 pub const GhosttyXcodebuild = @import("GhosttyXcodebuild.zig");
 pub const GhosttyXCFramework = @import("GhosttyXCFramework.zig");
 pub const GhosttyWebdata = @import("GhosttyWebdata.zig");

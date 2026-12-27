@@ -21,7 +21,6 @@ const Command = @This();
 
 const std = @import("std");
 const builtin = @import("builtin");
-const configpkg = @import("config.zig");
 const global = @import("global.zig");
 const internal_os = @import("os/main.zig");
 const windows = internal_os.windows;
@@ -34,20 +33,11 @@ const testing = std.testing;
 const Allocator = std.mem.Allocator;
 const File = std.Io.File;
 const EnvMap = std.process.Environ.Map;
-const apprt = @import("apprt.zig");
 
 /// Function prototype for a function executed /in the child process/ after the
 /// fork, but before exec'ing the command. If the function returns a u8, the
 /// child process will be exited with that error code.
 const PreExecFn = fn (*Command) ?u8;
-
-/// Allowable set of errors that can be returned by a post fork function. Any
-/// errors will result in the failure to create the surface.
-pub const PostForkError = error{PostForkError};
-
-/// Function prototype for a function executed /in the parent process/
-/// after the fork.
-const PostForkFn = fn (*Command) PostForkError!void;
 
 /// Path to the command to run. This doesn't have to be an absolute path,
 /// because use exec functions that search the PATH, if necessary.
@@ -80,24 +70,6 @@ stderr: ?File = null,
 /// before exec. This is useful to setup some state in the child before the
 /// exec process takes over, such as signal handlers, setsid, setuid, etc.
 os_pre_exec: ?*const PreExecFn,
-
-/// If set, this will be executed /in the child process/ after fork but
-/// before exec. This is useful to setup some state in the child before the
-/// exec process takes over, such as signal handlers, setsid, setuid, etc.
-rt_pre_exec: ?*const PreExecFn,
-
-/// Configuration information needed by the apprt pre exec function. Note
-/// that this should be a trivially copyable struct and not require any
-/// allocation/deallocation.
-rt_pre_exec_info: RtPreExecInfo,
-
-/// If set, this will be executed in the /in the parent process/ after the fork.
-rt_post_fork: ?*const PostForkFn,
-
-/// Configuration information needed by the apprt post fork function. Note
-/// that this should be a trivially copyable struct and not require any
-/// allocation/deallocation.
-rt_post_fork_info: RtPostForkInfo,
 
 /// If set, then the process will be created attached to this pseudo console.
 /// `stdin`, `stdout`, and `stderr` will be ignored if set.
@@ -139,24 +111,6 @@ pub const Exit = if (builtin.target.os.tag == .windows) union(enum) {
     }
 };
 
-/// Configuration information needed by the apprt pre exec function. Note
-/// that this should be a trivially copyable struct and not require any
-/// allocation/deallocation.
-pub const RtPreExecInfo = if (@hasDecl(apprt.runtime, "pre_exec")) apprt.runtime.pre_exec.PreExecInfo else struct {
-    pub inline fn init(_: *const configpkg.Config) @This() {
-        return .{};
-    }
-};
-
-/// Configuration information needed by the apprt post fork function. Note
-/// that this should be a trivially copyable struct and not require any
-/// allocation/deallocation.
-pub const RtPostForkInfo = if (@hasDecl(apprt.runtime, "post_fork")) apprt.runtime.post_fork.PostForkInfo else struct {
-    pub inline fn init(_: *const configpkg.Config) @This() {
-        return .{};
-    }
-};
-
 /// Start the subprocess. This returns immediately once the child is started.
 ///
 /// After this is successful, self.pid is available.
@@ -194,7 +148,6 @@ fn startPosix(self: *Command, arena: Allocator) !void {
     if (pid != 0) {
         // Parent, return immediately.
         self.pid = @intCast(pid);
-        if (self.rt_post_fork) |f| try f(self);
         return;
     }
 
@@ -220,12 +173,11 @@ fn startPosix(self: *Command, arena: Allocator) !void {
     // any failures are ignored (its best effort).
     global.rlimits().restore();
 
-    // If there are pre exec callbacks, call them now.
+    // If there is a pre exec callback, call it now.
     if (self.os_pre_exec) |f| if (f(self)) |exitcode| posix.system.exit(exitcode);
-    if (self.rt_pre_exec) |f| if (f(self)) |exitcode| posix.system.exit(exitcode);
 
     // The child should get only the std streams set up above. Libraries in
-    // our process (GTK, the GPU driver, ...) may hold fds without CLOEXEC,
+    // our process (the GPU driver, ...) may hold fds without CLOEXEC,
     // and a child that inherits them keeps their resources alive for as long
     // as it runs. Mark every fd above stderr close-on-exec rather than
     // closing it, so that exec drops them but they are still there if exec
@@ -709,10 +661,6 @@ test "Command: os pre exec 1" {
                 posix.system.exit(42);
             }
         }).do,
-        .rt_pre_exec = null,
-        .rt_post_fork = null,
-        .rt_pre_exec_info = undefined,
-        .rt_post_fork_info = undefined,
     };
 
     try cmd.testingStart();
@@ -734,10 +682,6 @@ test "Command: os pre exec 2" {
                 return 42;
             }
         }).do,
-        .rt_pre_exec = null,
-        .rt_post_fork = null,
-        .rt_pre_exec_info = undefined,
-        .rt_post_fork_info = undefined,
     };
 
     try cmd.testingStart();
@@ -745,75 +689,6 @@ test "Command: os pre exec 2" {
     const exit = try cmd.wait(true);
     try testing.expect(exit == .Exited);
     try testing.expect(exit.Exited == 42);
-}
-
-test "Command: rt pre exec 1" {
-    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
-    var cmd: Command = .{
-        .path = "/bin/sh",
-        .args = &.{ "/bin/sh", "-v" },
-        .os_pre_exec = null,
-        .rt_pre_exec = (struct {
-            fn do(_: *Command) ?u8 {
-                // This runs in the child, so we can exit and it won't
-                // kill the test runner.
-                posix.system.exit(42);
-            }
-        }).do,
-        .rt_post_fork = null,
-        .rt_pre_exec_info = undefined,
-        .rt_post_fork_info = undefined,
-    };
-
-    try cmd.testingStart();
-    try testing.expect(cmd.pid != null);
-    const exit = try cmd.wait(true);
-    try testing.expect(exit == .Exited);
-    try testing.expect(exit.Exited == 42);
-}
-
-test "Command: rt pre exec 2" {
-    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
-    var cmd: Command = .{
-        .path = "/bin/sh",
-        .args = &.{ "/bin/sh", "-v" },
-        .os_pre_exec = null,
-        .rt_pre_exec = (struct {
-            fn do(_: *Command) ?u8 {
-                // This runs in the child, so we can exit and it won't
-                // kill the test runner.
-                return 42;
-            }
-        }).do,
-        .rt_post_fork = null,
-        .rt_pre_exec_info = undefined,
-        .rt_post_fork_info = undefined,
-    };
-
-    try cmd.testingStart();
-    try testing.expect(cmd.pid != null);
-    const exit = try cmd.wait(true);
-    try testing.expect(exit == .Exited);
-    try testing.expect(exit.Exited == 42);
-}
-
-test "Command: rt post fork 1" {
-    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
-    var cmd: Command = .{
-        .path = "/bin/sh",
-        .args = &.{ "/bin/sh", "-c", "sleep 1" },
-        .os_pre_exec = null,
-        .rt_pre_exec = null,
-        .rt_post_fork = (struct {
-            fn do(_: *Command) PostForkError!void {
-                return error.PostForkError;
-            }
-        }).do,
-        .rt_pre_exec_info = undefined,
-        .rt_post_fork_info = undefined,
-    };
-
-    try testing.expectError(error.PostForkError, cmd.testingStart());
 }
 
 fn createTestStdout(io: std.Io, dir: std.Io.Dir) !File {
@@ -857,19 +732,11 @@ test "Command: redirect stdout to file" {
         .args = &.{"C:\\Windows\\System32\\whoami.exe"},
         .stdout = stdout,
         .os_pre_exec = null,
-        .rt_pre_exec = null,
-        .rt_post_fork = null,
-        .rt_pre_exec_info = undefined,
-        .rt_post_fork_info = undefined,
     } else .{
         .path = "/bin/sh",
         .args = &.{ "/bin/sh", "-c", "echo hello" },
         .stdout = stdout,
         .os_pre_exec = null,
-        .rt_pre_exec = null,
-        .rt_post_fork = null,
-        .rt_pre_exec_info = undefined,
-        .rt_post_fork_info = undefined,
     };
 
     try cmd.testingStart();
@@ -906,20 +773,12 @@ test "Command: custom env vars" {
         .stdout = stdout,
         .env = &env,
         .os_pre_exec = null,
-        .rt_pre_exec = null,
-        .rt_post_fork = null,
-        .rt_pre_exec_info = undefined,
-        .rt_post_fork_info = undefined,
     } else .{
         .path = "/bin/sh",
         .args = &.{ "/bin/sh", "-c", "echo $VALUE" },
         .stdout = stdout,
         .env = &env,
         .os_pre_exec = null,
-        .rt_pre_exec = null,
-        .rt_post_fork = null,
-        .rt_pre_exec_info = undefined,
-        .rt_post_fork_info = undefined,
     };
 
     try cmd.testingStart();
@@ -957,20 +816,12 @@ test "Command: custom working directory" {
         .stdout = stdout,
         .cwd = "C:\\Windows\\System32",
         .os_pre_exec = null,
-        .rt_pre_exec = null,
-        .rt_post_fork = null,
-        .rt_pre_exec_info = undefined,
-        .rt_post_fork_info = undefined,
     } else .{
         .path = "/bin/sh",
         .args = &.{ "/bin/sh", "-c", "pwd" },
         .stdout = stdout,
         .cwd = "/tmp",
         .os_pre_exec = null,
-        .rt_pre_exec = null,
-        .rt_post_fork = null,
-        .rt_pre_exec_info = undefined,
-        .rt_post_fork_info = undefined,
     };
 
     try cmd.testingStart();
@@ -1022,10 +873,6 @@ test "Command: posix fork handles execveZ failure" {
         .stderr = stderr,
         .cwd = "/bin",
         .os_pre_exec = null,
-        .rt_pre_exec = null,
-        .rt_post_fork = null,
-        .rt_pre_exec_info = undefined,
-        .rt_post_fork_info = undefined,
     };
 
     try cmd.testingStart();
@@ -1075,10 +922,6 @@ test "Command: posix child does not inherit fds without CLOEXEC" {
         .args = &.{ "/bin/sh", "-c", script },
         .stdout = stdout,
         .os_pre_exec = null,
-        .rt_pre_exec = null,
-        .rt_post_fork = null,
-        .rt_pre_exec_info = undefined,
-        .rt_post_fork_info = undefined,
     };
 
     try cmd.testingStart();
