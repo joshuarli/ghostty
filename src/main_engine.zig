@@ -7,11 +7,11 @@
 //! - Every function runs on the thread that created the engine. Only the
 //!   wakeup callback runs elsewhere, and it must not call the engine.
 //! - Memory returned through a pointer belongs to the engine and stays
-//!   valid until the next take_frame or destroy.
+//!   valid until the call that returned it runs again or the engine is
+//!   freed.
 //! - Nothing unwinds across the boundary.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const apprt = @import("apprt.zig");
 const CoreApp = @import("App.zig");
 const Config = @import("config.zig").Config;
@@ -26,13 +26,16 @@ const log = std.log.scoped(.engine);
 pub const std_options = @import("main_ghostty.zig").std_options;
 
 /// Changes whenever a function signature or struct layout here changes.
-pub const abi_version: u32 = 1;
+pub const abi_version: u32 = 2;
 
 pub const Status = enum(c_int) {
     ok = 0,
     invalid_argument = 1,
     already_exists = 2,
     failed = 3,
+    /// The pasted text could run a command. Ask the user, then paste it again
+    /// with confirmed set.
+    unsafe_paste = 4,
 };
 
 pub const Options = extern struct {
@@ -64,7 +67,7 @@ pub const Frame = extern struct {
     damage_len: usize,
 };
 
-pub const State = extern struct {
+pub const Snapshot = extern struct {
     bells: u64,
     columns: u32,
     rows: u32,
@@ -72,11 +75,19 @@ pub const State = extern struct {
     cell_height: u32,
     child_exited: bool,
     close_requested: bool,
+    /// Answer with paste, using empty text when there is none.
+    paste_requested: bool,
 };
 
+/// Where the input method should place its window: the middle of the bottom
+/// edge of the cursor's cell, in logical pixels from the top left corner.
+pub const ImePoint = extern struct { x: f64, y: f64, width: f64, height: f64 };
+
+pub const Bytes = extern struct { ptr: ?[*]const u8, len: usize };
+
 pub const Key = extern struct {
-    /// Position in input.Key.
-    key: c_int,
+    /// Native keycode: macOS virtual keycode or XKB keycode.
+    keycode: u32,
     /// 0 release, 1 press, 2 repeat.
     action: c_int,
     /// Bits of input.Mods.
@@ -86,6 +97,9 @@ pub const Key = extern struct {
     text: ?[*]const u8,
     text_len: usize,
     composing: bool,
+    /// Text that no single key produced, such as an input method commit.
+    /// keycode is ignored.
+    text_only: bool,
 };
 
 pub const Engine = struct {
@@ -94,6 +108,7 @@ pub const Engine = struct {
     surface: host.Surface,
     frame: ?renderer.Renderer.ExportedFrame = null,
     damage: std.ArrayList(Rect) = .empty,
+    copied: ?[:0]const u8 = null,
 
     fn create(opts: *const Options) !*Engine {
         const alloc = global.alloc();
@@ -127,6 +142,7 @@ pub const Engine = struct {
         self.surface.deinit();
         if (self.frame) |frame| frame.deinit();
         self.damage.deinit(alloc);
+        if (self.copied) |text| alloc.free(text);
         self.app.terminate();
         self.core_app.destroy();
         alloc.destroy(self);
@@ -177,7 +193,7 @@ export fn ghostty_engine_abi_version() u32 {
 /// Callers compare this with their own declarations.
 const layout = layout: {
     var values: []const u32 = &.{};
-    for ([_]type{ Options, Rect, Frame, State, Key }) |T| {
+    for ([_]type{ Options, Rect, Frame, Snapshot, ImePoint, Bytes, Key }) |T| {
         values = values ++ [_]u32{@sizeOf(T)};
         for (std.meta.fieldNames(T)) |name| values = values ++ [_]u32{@offsetOf(T, name)};
     }
@@ -264,7 +280,7 @@ export fn ghostty_engine_take_frame(engine: *Engine, out: *Frame) bool {
     return true;
 }
 
-export fn ghostty_engine_state(engine: *Engine, out: *State) void {
+export fn ghostty_engine_snapshot(engine: *Engine, out: *Snapshot) void {
     const surface = &engine.surface;
     const size = surface.core_surface.size;
     const grid = size.grid();
@@ -276,7 +292,14 @@ export fn ghostty_engine_state(engine: *Engine, out: *State) void {
         .cell_height = size.cell.height,
         .child_exited = surface.core_surface.child_exited,
         .close_requested = surface.close_requested or engine.app.quit_requested,
+        .paste_requested = surface.paste_requested,
     };
+}
+
+/// The title the program set. Null until it sets one.
+export fn ghostty_engine_title(engine: *Engine) Bytes {
+    const title = engine.surface.title orelse return .{ .ptr = null, .len = 0 };
+    return .{ .ptr = title.ptr, .len = title.len };
 }
 
 export fn ghostty_engine_resize(engine: *Engine, width: u32, height: u32, scale: f32) Status {
@@ -301,10 +324,10 @@ export fn ghostty_engine_focus(engine: *Engine, focused: bool) Status {
 }
 
 export fn ghostty_engine_key(engine: *Engine, key: *const Key) Status {
-    const text: []const u8 = if (key.text) |ptr| ptr[0..key.text_len] else "";
+    const text: []const u8 = if (key.text_len == 0) "" else (key.text orelse return .invalid_argument)[0..key.text_len];
     const event: input.KeyEvent = .{
         .action = std.enums.fromInt(input.Action, key.action) orelse return .invalid_argument,
-        .key = std.enums.fromInt(input.Key, key.key) orelse return .invalid_argument,
+        .key = if (key.text_only) .unidentified else physicalKey(key.keycode),
         .mods = @bitCast(key.mods),
         .consumed_mods = @bitCast(key.consumed_mods),
         .composing = key.composing,
@@ -317,6 +340,100 @@ export fn ghostty_engine_key(engine: *Engine, key: *const Key) Status {
         return .failed;
     };
     return .ok;
+}
+
+fn physicalKey(keycode: u32) input.Key {
+    for (input.keycodes.entries) |entry| {
+        if (entry.native == keycode) return entry.key;
+    }
+    return .unidentified;
+}
+
+/// The modifiers to use when translating a key press to text. This removes
+/// Option on macOS when it acts as Alt.
+export fn ghostty_engine_translation_mods(engine: *Engine, mods: u16) u16 {
+    const all: input.Mods = @bitCast(mods);
+    return @bitCast(all.translation(
+        engine.surface.core_surface.config.macos_option_as_alt orelse
+            engine.app.keyboardLayout().detectOptionAsAlt(),
+    ));
+}
+
+/// Show uncommitted input method text at the cursor. Empty text clears it.
+export fn ghostty_engine_preedit(engine: *Engine, text: ?[*]const u8, len: usize) Status {
+    const bytes: ?[]const u8 = if (len == 0) null else (text orelse return .invalid_argument)[0..len];
+    if (bytes) |v| if (!std.unicode.utf8ValidateSlice(v)) return .invalid_argument;
+    engine.surface.core_surface.preeditCallback(bytes) catch |err| {
+        log.err("preedit failed err={}", .{err});
+        return .failed;
+    };
+    return .ok;
+}
+
+export fn ghostty_engine_ime_point(engine: *Engine, out: *ImePoint) void {
+    const point = engine.surface.core_surface.imePoint();
+    out.* = .{ .x = point.x, .y = point.y, .width = point.width, .height = point.height };
+}
+
+/// Position in physical pixels from the top left corner. Negative means the
+/// pointer left the surface.
+export fn ghostty_engine_mouse_move(engine: *Engine, x: f32, y: f32, mods: u16) Status {
+    if (!std.math.isFinite(x) or !std.math.isFinite(y)) return .invalid_argument;
+    engine.surface.mouseMove(.{ .x = x, .y = y }, @bitCast(mods)) catch |err| {
+        log.err("mouse move failed err={}", .{err});
+        return .failed;
+    };
+    return .ok;
+}
+
+/// button is a value of input.MouseButton.
+export fn ghostty_engine_mouse_button(engine: *Engine, button: c_int, pressed: bool, mods: u16) Status {
+    _ = engine.surface.core_surface.mouseButtonCallback(
+        if (pressed) .press else .release,
+        std.enums.fromInt(input.MouseButton, button) orelse return .invalid_argument,
+        @bitCast(mods),
+    ) catch |err| {
+        log.err("mouse button failed err={}", .{err});
+        return .failed;
+    };
+    return .ok;
+}
+
+/// Offsets are pixels when precise and wheel steps otherwise.
+export fn ghostty_engine_scroll(engine: *Engine, x: f64, y: f64, precise: bool) Status {
+    if (!std.math.isFinite(x) or !std.math.isFinite(y)) return .invalid_argument;
+    engine.surface.core_surface.scrollCallback(x, y, .{ .precision = precise }) catch |err| {
+        log.err("scroll failed err={}", .{err});
+        return .failed;
+    };
+    return .ok;
+}
+
+/// Send clipboard text to the program and clear Snapshot.paste_requested.
+export fn ghostty_engine_paste(engine: *Engine, text: ?[*]const u8, len: usize, confirmed: bool) Status {
+    engine.surface.paste_requested = false;
+    const bytes: []const u8 = if (len == 0) "" else (text orelse return .invalid_argument)[0..len];
+    engine.surface.core_surface.completeClipboardRequest(.{ .paste = .standard }, .{
+        .contents = &.{.{ .mime = "text/plain", .data = bytes }},
+        .confirmed = confirmed,
+    }) catch |err| switch (err) {
+        error.UnsafePaste => return .unsafe_paste,
+        else => {
+            log.err("paste failed err={}", .{err});
+            return .failed;
+        },
+    };
+    return .ok;
+}
+
+/// Text the terminal copied since the last call. Null when there is none.
+export fn ghostty_engine_take_copied(engine: *Engine) Bytes {
+    const alloc = global.alloc();
+    if (engine.copied) |old| alloc.free(old);
+    engine.copied = engine.surface.copied;
+    engine.surface.copied = null;
+    const text = engine.copied orelse return .{ .ptr = null, .len = 0 };
+    return .{ .ptr = text.ptr, .len = text.len };
 }
 
 /// Parse bytes as if the child had written them.

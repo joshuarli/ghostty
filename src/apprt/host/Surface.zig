@@ -4,8 +4,8 @@ const CoreSurface = @import("../../Surface.zig");
 const App = @import("App.zig");
 const renderer = @import("../../renderer.zig");
 const global = @import("../../global.zig");
-
-const log = std.log.scoped(.host);
+const input = @import("../../input.zig");
+const isTextMime = @import("../../terminal/main.zig").clipboard.isTextMime;
 
 pub const Surface = @This();
 
@@ -16,6 +16,12 @@ size: apprt.SurfaceSize,
 content_scale: apprt.ContentScale,
 cursor_pos: apprt.CursorPos,
 close_requested: bool,
+
+/// Text the terminal copied and the host has not collected yet.
+copied: ?[:0]const u8,
+
+/// The user asked to paste. The host answers with the clipboard's text.
+paste_requested: bool,
 
 pub fn init(
     self: *Surface,
@@ -31,6 +37,8 @@ pub fn init(
         .content_scale = content_scale,
         .cursor_pos = .{ .x = -1, .y = -1 },
         .close_requested = false,
+        .copied = null,
+        .paste_requested = false,
     };
     try app.core_app.addSurface(self);
     errdefer app.core_app.deleteSurface(self);
@@ -44,6 +52,7 @@ pub fn deinit(self: *Surface) void {
     self.app.core_app.deleteSurface(self);
     self.core_surface.deinit();
     if (self.title) |v| self.app.core_app.alloc.free(v);
+    if (self.copied) |v| self.app.core_app.alloc.free(v);
 }
 
 pub fn core(self: *Surface) *CoreSurface {
@@ -86,25 +95,44 @@ pub fn getCursorPos(self: *const Surface) !apprt.CursorPos {
     return self.cursor_pos;
 }
 
-pub fn supportsClipboard(_: *const Surface, _: apprt.Clipboard) bool {
-    return false;
+pub fn supportsClipboard(_: *const Surface, clipboard: apprt.Clipboard) bool {
+    return clipboard == .standard;
 }
 
+/// Only the user can start a paste. A program's request to read the
+/// clipboard is refused because the host has no way to ask for permission.
 pub fn clipboardRequest(
-    _: *Surface,
-    _: apprt.Clipboard,
-    _: apprt.ClipboardRequest,
+    self: *Surface,
+    clipboard: apprt.Clipboard,
+    request: apprt.ClipboardRequest,
 ) !apprt.ClipboardReadResult {
-    return .unsupported;
+    if (clipboard != .standard) return .unsupported;
+    switch (request) {
+        .paste => self.paste_requested = true,
+        .kitty_write => self.core_surface.completeClipboardRequest(request, .{}) catch |err| switch (err) {
+            error.UnauthorizedPaste => self.core_surface.denyClipboardRequest(request),
+            else => return err,
+        },
+        .osc_52_read, .kitty_read, .list, .osc_52_write => return .unsupported,
+    }
+    return .started;
 }
 
 pub fn setClipboard(
-    _: *Surface,
-    _: apprt.Clipboard,
-    _: []const apprt.ClipboardContent,
-    _: bool,
+    self: *Surface,
+    clipboard: apprt.Clipboard,
+    contents: []const apprt.ClipboardContent,
+    confirm: bool,
 ) !void {
-    return error.ClipboardUnavailable;
+    if (clipboard != .standard or confirm) return error.ClipboardUnavailable;
+    const text = for (contents) |content| {
+        if (isTextMime(content.mime)) break content.data;
+    } else return error.ClipboardUnavailable;
+
+    const alloc = self.app.core_app.alloc;
+    const copy = try alloc.dupeSentinel(u8, text, 0);
+    if (self.copied) |v| alloc.free(v);
+    self.copied = copy;
 }
 
 pub fn defaultTermioEnv(_: *Surface) !std.process.Environ.Map {
@@ -115,6 +143,13 @@ pub fn redrawInspector(_: *Surface) void {}
 
 pub fn renderDeviceOptions(_: *Surface) !renderer.Device.Options {
     return .{};
+}
+
+pub fn mouseMove(self: *Surface, pos: apprt.CursorPos, mods: input.Mods) !void {
+    // macOS reports motion without movement when the title changes.
+    if (std.meta.eql(self.cursor_pos, pos)) return;
+    self.cursor_pos = pos;
+    try self.core_surface.cursorPosCallback(pos, mods);
 }
 
 pub fn resize(
