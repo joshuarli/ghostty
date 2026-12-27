@@ -251,13 +251,6 @@ extension Ghostty {
             }
         }
 
-        func toggleTerminalInspector(surface: ghostty_surface_t) {
-            let action = "inspector:toggle"
-            if !ghostty_surface_binding_action(surface, action, UInt(action.lengthOfBytes(using: .utf8))) {
-                logger.warning("action failed action=\(action, privacy: .public)")
-            }
-        }
-
         func resetTerminal(surface: ghostty_surface_t) {
             let action = "reset"
             if !ghostty_surface_binding_action(surface, action, UInt(action.lengthOfBytes(using: .utf8))) {
@@ -626,15 +619,6 @@ extension Ghostty {
 
             case GHOSTTY_ACTION_TOGGLE_SPLIT_ZOOM:
                 return toggleSplitZoom(app, target: target)
-
-            case GHOSTTY_ACTION_INSPECTOR:
-                controlInspector(app, target: target, mode: action.action.inspector)
-
-            case GHOSTTY_ACTION_RENDER_INSPECTOR:
-                renderInspector(app, target: target)
-
-            case GHOSTTY_ACTION_EXPORT_TERMINAL_IO:
-                return exportTerminalIO(app, target: target, v: action.action.export_terminal_io)
 
             case GHOSTTY_ACTION_DESKTOP_NOTIFICATION:
                 showDesktopNotification(app, target: target, n: action.action.desktop_notification)
@@ -1527,63 +1511,6 @@ extension Ghostty {
             }
         }
 
-        private static func controlInspector(
-            _ app: ghostty_app_t,
-            target: ghostty_target_s,
-            mode: ghostty_action_inspector_e) {
-            switch target.tag {
-            case GHOSTTY_TARGET_APP:
-                Ghostty.logger.warning("toggle inspector does nothing with an app target")
-                return
-
-            case GHOSTTY_TARGET_SURFACE:
-                guard let surface = target.target.surface else { return }
-                guard let surfaceView = self.surfaceView(from: surface) else { return }
-                NotificationCenter.default.post(
-                    name: Notification.didControlInspector,
-                    object: surfaceView,
-                    userInfo: ["mode": mode]
-                )
-
-            default:
-                assertionFailure()
-            }
-        }
-
-        private static func exportTerminalIO(
-            _ app: ghostty_app_t,
-            target: ghostty_target_s,
-            v: ghostty_action_export_terminal_io_s
-        ) -> Bool {
-            guard target.tag == GHOSTTY_TARGET_SURFACE,
-                  let surface = target.target.surface,
-                  let surfaceView = self.surfaceView(from: surface),
-                  let window = surfaceView.window
-            else { return false }
-
-            // The action data is borrowed for the duration of this callback,
-            // so copy it before presenting the asynchronous save panel.
-            let data = Data(bytes: v.contents, count: v.len)
-            DispatchQueue.main.async {
-                let panel = NSSavePanel()
-                panel.allowedContentTypes = [.plainText]
-                panel.canCreateDirectories = true
-                panel.nameFieldStringValue = "ghostty-terminal-io.txt"
-                panel.beginSheetModal(for: window) { response in
-                    guard response == .OK, let url = panel.url else { return }
-                    do {
-                        try data.write(to: url, options: .atomic)
-                    } catch {
-                        Ghostty.logger.error(
-                            "Failed to export terminal IO events: \(error, privacy: .public)"
-                        )
-                    }
-                }
-            }
-
-            return true
-        }
-
         private static func showDesktopNotification(
             _ app: ghostty_app_t,
             target: ghostty_target_s,
@@ -2111,27 +2038,6 @@ extension Ghostty {
                     guard let surfaceView else { return }
                     surfaceView.cellSize = surfaceView.convertFromBacking(backingSize)
                 }
-
-            default:
-                assertionFailure()
-            }
-        }
-
-        private static func renderInspector(
-            _ app: ghostty_app_t,
-            target: ghostty_target_s) {
-            switch target.tag {
-            case GHOSTTY_TARGET_APP:
-                Ghostty.logger.warning("mouse over link does nothing with an app target")
-                return
-
-            case GHOSTTY_TARGET_SURFACE:
-                guard let surface = target.target.surface else { return }
-                guard let surfaceView = self.surfaceView(from: surface) else { return }
-                NotificationCenter.default.post(
-                    name: Notification.inspectorNeedsDisplay,
-                    object: surfaceView
-                )
 
             default:
                 assertionFailure()

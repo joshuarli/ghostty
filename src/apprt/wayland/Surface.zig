@@ -273,10 +273,6 @@ pub fn defaultTermioEnv(self: *Surface) !std.process.Environ.Map {
     return try global.environMap();
 }
 
-pub fn redrawInspector(self: *Surface) void {
-    _ = self;
-}
-
 pub fn renderDeviceOptions(self: *Surface) !renderer.Device.Options {
     _ = self;
     return .{};

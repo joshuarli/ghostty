@@ -3,12 +3,10 @@ const Allocator = std.mem.Allocator;
 const assert = @import("../quirks.zig").inlineAssert;
 const wuffs = @import("wuffs");
 const terminal = @import("../terminal/main.zig");
-const global = @import("../global.zig");
 
 const Renderer = @import("../renderer.zig").Renderer;
 const GraphicsAPI = Renderer.API;
 const Texture = GraphicsAPI.Texture;
-const Overlay = @import("Overlay.zig");
 
 const log = std.log.scoped(.renderer_image);
 
@@ -44,9 +42,6 @@ pub const State = struct {
     /// they were, but its texture must be unloaded.
     kitty_storage_generation: u64,
 
-    /// Overlays
-    overlay_placements: std.ArrayList(Placement),
-
     pub const empty: State = .{
         .images = .empty,
         .kitty_placements = .empty,
@@ -54,7 +49,6 @@ pub const State = struct {
         .kitty_text_end = 0,
         .kitty_placements_generation = 0,
         .kitty_storage_generation = 0,
-        .overlay_placements = .empty,
     };
 
     pub fn deinit(self: *State, alloc: Allocator) void {
@@ -64,7 +58,6 @@ pub const State = struct {
             self.images.deinit(alloc);
         }
         self.kitty_placements.deinit(alloc);
-        self.overlay_placements.deinit(alloc);
     }
 
     /// Upload any images to the GPU that need to be uploaded,
@@ -106,7 +99,6 @@ pub const State = struct {
         kitty_below_bg,
         kitty_below_text,
         kitty_above_text,
-        overlay,
     };
 
     /// Draw the given named set of placements.
@@ -124,7 +116,6 @@ pub const State = struct {
             .kitty_below_bg => self.kitty_placements.items[0..self.kitty_bg_end],
             .kitty_below_text => self.kitty_placements.items[self.kitty_bg_end..self.kitty_text_end],
             .kitty_above_text => self.kitty_placements.items[self.kitty_text_end..],
-            .overlay => self.overlay_placements.items,
         };
 
         for (placements) |p| {
@@ -190,58 +181,6 @@ pub const State = struct {
         }
     }
 
-    /// Update our overlay state. Null value deletes any existing overlay.
-    pub fn overlayUpdate(
-        self: *State,
-        alloc: Allocator,
-        overlay_: ?Overlay,
-    ) !void {
-        const overlay = overlay_ orelse {
-            // If we don't have an overlay, remove any existing one.
-            if (self.images.getPtr(.overlay)) |data| {
-                data.image.markForUnload();
-            }
-            return;
-        };
-
-        // Overlays are always considered new content, so we take a
-        // fresh generation stamp to force replacing any existing one.
-        const generation = terminal.kitty.graphics.nextGeneration(global.io());
-
-        // Ensure we have space for our overlay placement. Do this before
-        // we upload our image so we don't have to deal with cleaning
-        // that up.
-        self.overlay_placements.clearRetainingCapacity();
-        try self.overlay_placements.ensureUnusedCapacity(alloc, 1);
-
-        // Setup our image.
-        const pending = overlay.pendingImage();
-        try self.prepImage(
-            alloc,
-            .overlay,
-            generation,
-            pending,
-        );
-        errdefer comptime unreachable;
-
-        // Setup our placement
-        self.overlay_placements.appendAssumeCapacity(.{
-            .image_id = .overlay,
-            .layer = .above_text,
-            .x = 0,
-            .y = 0,
-            .z = 0,
-            .width = pending.width,
-            .height = pending.height,
-            .cell_offset_x = 0,
-            .cell_offset_y = 0,
-            .source_x = 0,
-            .source_y = 0,
-            .source_width = pending.width,
-            .source_height = pending.height,
-        });
-    }
-
     /// Returns true if `kittyUpdate` must run, because the placements or
     /// the images changed since it last ran. `render_state` must have
     /// just been updated from `t`.
@@ -296,21 +235,12 @@ pub const State = struct {
         {
             var it = self.images.iterator();
             while (it.next()) |kv| {
-                switch (kv.key_ptr.*) {
-                    // We're only looking at Kitty images
-                    .kitty => |id| if (storage.imageById(id)) |image| {
-                        // An image whose displayed pixels are pending must
-                        // not keep an older texture for the same ID drawable
-                        // while its placements wait. For an animation, the
-                        // displayed pixels are the current frame's.
-                        if (image.renderData().isPending()) {
-                            kv.value_ptr.image.markForUnload();
-                        }
-                    } else {
-                        kv.value_ptr.image.markForUnload();
-                    },
-
-                    .overlay => {},
+                const image = storage.imageById(kv.key_ptr.*) orelse {
+                    kv.value_ptr.image.markForUnload();
+                    continue;
+                };
+                if (image.renderData().isPending()) {
+                    kv.value_ptr.image.markForUnload();
                 }
             }
         }
@@ -331,7 +261,7 @@ pub const State = struct {
                 continue;
             };
             self.kitty_placements.append(alloc, .{
-                .image_id = .{ .kitty = image.id },
+                .image_id = image.id,
                 .layer = p.layer,
                 .x = p.x,
                 .y = p.y,
@@ -367,7 +297,7 @@ pub const State = struct {
                     const rhs_layer = @backingInt(rhs.layer);
                     if (lhs_layer != rhs_layer) return lhs_layer < rhs_layer;
                     return lhs.z < rhs.z or
-                        (lhs.z == rhs.z and lhs.image_id.zLessThan(rhs.image_id));
+                        (lhs.z == rhs.z and lhs.image_id < rhs.image_id);
                 }
             }.lessThan,
         );
@@ -443,7 +373,7 @@ pub const State = struct {
         const data = image.renderData().bytes() orelse unreachable;
         try self.prepImage(
             alloc,
-            .{ .kitty = image.id },
+            image.id,
             image.generation,
             .{
                 .width = image.width,
@@ -472,8 +402,7 @@ pub const Placement = struct {
     image_id: Id,
 
     /// The layer the placement is drawn in. Kitty placements are sorted
-    /// by layer first and then by z-index. Overlays are always drawn
-    /// above the text.
+    /// by layer first and then by z-index.
     layer: terminal.RenderState.ImageLayer,
 
     /// The grid x/y where this placement is located.
@@ -497,43 +426,7 @@ pub const Placement = struct {
     source_height: u32,
 };
 
-/// Image identifier used to store and lookup images.
-///
-/// This is tagged by different image types to make it easier to
-/// store different kinds of images in the same map without having
-/// to worry about ID collisions.
-pub const Id = union(enum) {
-    /// Image sent to the terminal state via the kitty graphics protocol.
-    /// The value is the ID assigned by the terminal.
-    kitty: u32,
-
-    /// Debug overlay. This is always composited down to a single
-    /// image for now. In the future we can support layers here if we want.
-    overlay,
-
-    /// Z-ordering tie-breaker for images with the same z value.
-    pub fn zLessThan(lhs: Id, rhs: Id) bool {
-        // If our tags aren't the same, we sort by tag.
-        if (std.meta.activeTag(lhs) != std.meta.activeTag(rhs)) {
-            return switch (lhs) {
-                // Kitty images always sort before (lower z) non-kitty images.
-                .kitty => true,
-
-                .overlay => false,
-            };
-        }
-
-        switch (lhs) {
-            .kitty => |lhs_id| {
-                const rhs_id = rhs.kitty;
-                return lhs_id < rhs_id;
-            },
-
-            // No sensical ordering
-            .overlay => return false,
-        }
-    }
-};
+pub const Id = u32;
 
 /// The map used for storing images.
 pub const ImageMap = std.AutoHashMapUnmanaged(Id, struct {
@@ -836,7 +729,7 @@ test "kitty renderer ignores pending payloads and removes replaced placements" {
     state.kittyUpdate(alloc, &t, &render_state);
     try testing.expectEqual(@as(usize, 1), storage.placements.count());
     try testing.expectEqual(@as(usize, 0), state.kitty_placements.items.len);
-    try testing.expect(state.images.get(.{ .kitty = 1 }) == null);
+    try testing.expect(state.images.get(1) == null);
 
     const pixels = try alloc.dupe(u8, "rgba");
     try testing.expect(pending.complete(storage, io, pixels));
@@ -845,7 +738,7 @@ test "kitty renderer ignores pending payloads and removes replaced placements" {
     try testing.expectEqual(@as(usize, 1), state.kitty_placements.items.len);
     try testing.expectEqual(
         storage.imageById(1).?.generation,
-        state.images.get(.{ .kitty = 1 }).?.generation,
+        state.images.get(1).?.generation,
     );
 
     // A newer pending replacement deletes the native placement and marks the
@@ -862,7 +755,7 @@ test "kitty renderer ignores pending payloads and removes replaced placements" {
     try testing.expectEqual(@as(usize, 0), storage.placements.count());
     try testing.expectEqual(tracked, t.screens.active.pages.countTrackedPins());
     try testing.expectEqual(@as(usize, 0), state.kitty_placements.items.len);
-    try testing.expect(state.images.get(.{ .kitty = 1 }).?.image.isUnloading());
+    try testing.expect(state.images.get(1).?.image.isUnloading());
 }
 
 test "kitty renderer uses the intersected source rectangle" {
@@ -1284,7 +1177,7 @@ test "kitty renderer unloads the texture of a deleted image without placements" 
     try testing.expect(state.kittyRequiresUpdate(&t, &render_state));
     state.kittyUpdate(alloc, &t, &render_state);
     try testing.expectEqual(@as(usize, 0), state.kitty_placements.items.len);
-    try testing.expect(!state.images.get(.{ .kitty = 1 }).?.image.isUnloading());
+    try testing.expect(!state.images.get(1).?.image.isUnloading());
 
     // Delete the image. The render state's placements don't change, but
     // the texture must still be unloaded.
@@ -1295,7 +1188,7 @@ test "kitty renderer unloads the texture of a deleted image without placements" 
     try testing.expectEqual(placements_generation, render_state.imagePlacementsGeneration());
     try testing.expect(state.kittyRequiresUpdate(&t, &render_state));
     state.kittyUpdate(alloc, &t, &render_state);
-    try testing.expect(state.images.get(.{ .kitty = 1 }).?.image.isUnloading());
+    try testing.expect(state.images.get(1).?.image.isUnloading());
     try testing.expect(!state.kittyRequiresUpdate(&t, &render_state));
 }
 
@@ -1333,11 +1226,11 @@ test "kitty renderer uploads the current animation frame" {
 
     try render_state.update(alloc, &t);
     state.kittyUpdate(alloc, &t, &render_state);
-    const gen1 = state.images.get(.{ .kitty = 1 }).?.generation;
+    const gen1 = state.images.get(1).?.generation;
     try testing.expectEqualSlices(
         u8,
         &.{ 255, 0, 0, 255 },
-        state.images.get(.{ .kitty = 1 }).?.image.pending.dataSlice(),
+        state.images.get(1).?.image.pending.dataSlice(),
     );
 
     // Attach an animation and make its extra frame current, the way
@@ -1357,7 +1250,7 @@ test "kitty renderer uploads the current animation frame" {
     // generation.
     try render_state.update(alloc, &t);
     state.kittyUpdate(alloc, &t, &render_state);
-    const entry = state.images.get(.{ .kitty = 1 }).?;
+    const entry = state.images.get(1).?;
     try testing.expect(entry.generation > gen1);
     try testing.expectEqualSlices(
         u8,
@@ -1384,7 +1277,7 @@ test "kitty renderer restores RGB images before a queued unload" {
         var render_state: terminal.RenderState = .empty;
         defer render_state.deinit(alloc);
 
-        const id: Id = .{ .kitty = 1 };
+        const id: Id = 1;
         stream.nextSlice(transmit);
         try render_state.update(alloc, &t);
         try testing.expect(state.kittyRequiresUpdate(&t, &render_state));
@@ -1432,7 +1325,7 @@ test "kitty renderer cancels unload without copying or replacing a texture" {
     var state: State = .empty;
     // Only the map owns memory. No real texture is created in this test.
     defer state.images.deinit(testing.allocator);
-    const id: Id = .{ .kitty = 1 };
+    const id: Id = 1;
     var texture: Texture = undefined;
     texture.width = 42;
     var pixel = [_]u8{ 255, 0, 0, 255 };

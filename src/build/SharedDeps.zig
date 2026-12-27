@@ -234,8 +234,7 @@ pub fn add(
         .optimize = optimize,
     });
 
-    // Freetype. Dear ImGui uses it even if our font backend doesn't.
-    const freetype = self.config.inspector or self.config.font_backend.hasFreetype();
+    const freetype = self.config.font_backend.hasFreetype();
     _ = b.systemIntegrationOption("freetype", .{}); // Shows it in help
     if (freetype) if (b.lazyDependency("freetype", .{
         .target = target,
@@ -542,27 +541,6 @@ pub fn add(
             step.root_module.linkFramework("AudioToolbox", .{});
             step.root_module.linkFramework("AudioUnit", .{});
             step.root_module.linkFramework("CoreAudio", .{});
-        }
-    }
-
-    // cimgui (terminal inspector only)
-    if (self.config.inspector) {
-        if (b.lazyDependency("dcimgui", .{
-            .target = target,
-            .optimize = optimize,
-            .freetype = true,
-            .@"backend-metal" = target.result.os.tag.isDarwin(),
-            .@"backend-osx" = target.result.os.tag == .macos,
-            // OpenGL3 backend should only be built on non-Apple targets.
-            // Apple platforms use Metal (and macOS may also use the OSX backend).
-            .@"backend-opengl3" = !target.result.os.tag.isDarwin(),
-        })) |dep| {
-            step.root_module.addImport("dcimgui", dep.module("dcimgui"));
-            step.root_module.linkLibrary(dep.artifact("dcimgui"));
-            try static_libs.append(
-                b.allocator,
-                dep.artifact("dcimgui").getEmittedBin(),
-            );
         }
     }
 

@@ -353,8 +353,7 @@ fn prepareDamage(self: *Software, renderer: anytype, target: *Target) !Damage {
     self.damage_rects.clearRetainingCapacity();
 
     const has_images = renderer.bg_image != null or
-        renderer.images.kitty_placements.items.len > 0 or
-        renderer.images.overlay_placements.items.len > 0;
+        renderer.images.kitty_placements.items.len > 0;
     const full = !self.have_previous or
         !target.state.content_valid or
         target.width != self.width or

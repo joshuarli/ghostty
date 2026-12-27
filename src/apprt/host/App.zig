@@ -121,5 +121,3 @@ pub fn performIpc(
 ) !bool {
     return false;
 }
-
-pub fn redrawInspector(_: *App, _: *Surface) void {}

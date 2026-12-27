@@ -3978,12 +3978,6 @@ else
 ///   * https://docs.gtk.org/gtk4/css-properties.html - A comprehensive list
 ///     of supported CSS properties.
 ///
-/// Launch Ghostty with `env GTK_DEBUG=interactive ghostty` to tweak Ghostty's
-/// CSS in real time using the GTK Inspector. Errors in your CSS files would
-/// also be reported in the terminal you started Ghostty from. See
-/// https://developer.gnome.org/documentation/tools/inspector.html for more
-/// information about the GTK Inspector.
-///
 /// This configuration can be repeated multiple times to load multiple files.
 /// Prepend a ? character to the file path to suppress errors if the file does
 /// not exist. If you want to include a file that begins with a literal ?
@@ -7158,13 +7152,6 @@ pub const Keybinds = struct {
                 .{ .performable = true },
             );
 
-            // Inspector, matching Chromium
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .unicode = 'i' }, .mods = .{ .shift = true, .ctrl = true } },
-                .{ .inspector = .toggle },
-            );
-
             // Terminal
             try self.set.put(
                 alloc,
@@ -7503,13 +7490,6 @@ pub const Keybinds = struct {
                 .{ .key = .{ .unicode = 'g' }, .mods = .{ .super = true, .shift = true } },
                 .{ .navigate_search = .previous },
                 .{ .performable = true },
-            );
-
-            // Inspector, matching Chromium
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .unicode = 'i' }, .mods = .{ .alt = true, .super = true } },
-                .{ .inspector = .toggle },
             );
 
             // Alternate keybind, common to Mac programs

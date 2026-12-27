@@ -87,9 +87,6 @@ flags: packed struct {
     /// thread automatically.
     cursor_blink_visible: bool = false,
 
-    /// This is true when the inspector is active.
-    has_inspector: bool = false,
-
     /// This is true when the view is visible. This is used to determine
     /// if we should be rendering or not.
     visible: bool = true,
@@ -420,10 +417,6 @@ fn drainMailbox(self: *Thread) !void {
                 if (self.renderer.search_selected_match) |*m| m.arena.deinit();
                 self.renderer.search_selected_match = v;
                 self.renderer.search_matches_dirty = true;
-            },
-
-            .inspector => |v| {
-                self.flags.has_inspector = v;
             },
 
             .macos_display_id => |v| {
@@ -767,20 +760,12 @@ const Compression = struct {
         if (comptime !terminalpkg.compression_enabled) return;
         if (!thread.config.scrollback_compression) return;
 
-        // PageList activity, rather than a generic renderer wake, restarts the
-        // idle interval. In particular, the inspector wakes the renderer every
-        // frame without changing terminal contents and must not starve this
-        // timer indefinitely.
         if (thread.state.mutex.tryLock()) {
             defer thread.state.mutex.unlock(global.io());
             const activity = thread.state.terminal.compressionActivity();
             if (self.activity == activity) return;
             self.activity = activity;
         } else if (self.completion.state() == .active) {
-            // Contention doesn't prove that compression-relevant activity
-            // changed. Keep an existing deadline so frequent inspector frames
-            // cannot postpone compression forever. The timer rechecks both the
-            // activity token and lock availability before doing any work.
             return;
         }
 

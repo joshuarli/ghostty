@@ -19,7 +19,6 @@ pub const Metal = if (build_config.renderer == .metal) @import("renderer/Metal.z
 pub const OpenGL = if (build_config.renderer == .opengl) @import("renderer/OpenGL.zig") else void;
 pub const Software = if (build_config.renderer == .software) @import("renderer/Software.zig") else void;
 pub const Options = @import("renderer/Options.zig");
-pub const Overlay = @import("renderer/Overlay.zig");
 pub const Thread = @import("renderer/Thread.zig");
 pub const State = @import("renderer/State.zig");
 pub const CursorStyle = cursor.Style;

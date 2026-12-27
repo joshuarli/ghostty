@@ -140,7 +140,6 @@ pub fn defaultTermioEnv(_: *Surface) !std.process.Environ.Map {
     return try global.environMap();
 }
 
-pub fn redrawInspector(_: *Surface) void {}
 
 pub fn renderDeviceOptions(_: *Surface) !renderer.Device.Options {
     return .{};

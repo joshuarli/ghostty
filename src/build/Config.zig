@@ -25,7 +25,6 @@ renderer: RendererBackend = .opengl,
 font_backend: FontBackend = .freetype,
 
 /// Feature flags
-inspector: bool = true,
 simd: bool = true,
 
 /// Ghostty exe properties
@@ -162,12 +161,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
         .software
     else
         RendererBackend.default(target.result);
-
-    config.inspector = b.option(
-        bool,
-        "inspector",
-        "Build the desktop terminal inspector. Disabled by default for the software renderer and the host runtime.",
-    ) orelse (config.renderer != .software and config.app_runtime != .host);
 
     if (config.app_runtime == .host and config.renderer != .software and config.renderer != .metal) {
         @panic("-Dapp-runtime=host requires -Drenderer=software or metal");
@@ -593,7 +586,6 @@ pub fn addLoaderArgs(self: *const Config, run: *std.Build.Step.Run) void {
 pub fn addOptions(self: *const Config, step: *std.Build.Step.Options) !void {
     // We need to break these down individual because addOption doesn't
     // support all types.
-    step.addOption(bool, "inspector", self.inspector);
     step.addOption(bool, "simd", self.simd);
     step.addOption(ApprtRuntime, "app_runtime", self.app_runtime);
     step.addOption(FontBackend, "font_backend", self.font_backend);
@@ -678,7 +670,6 @@ pub fn fromOptions() Config {
         .font_backend = std.meta.stringToEnum(FontBackend, @tagName(options.font_backend)).?,
         .renderer = std.meta.stringToEnum(RendererBackend, @tagName(options.renderer)).?,
         .exe_entrypoint = std.meta.stringToEnum(ExeEntrypoint, @tagName(options.exe_entrypoint)).?,
-        .inspector = options.inspector,
     };
 }
 
