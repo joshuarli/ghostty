@@ -394,7 +394,7 @@ const Pass = struct {
             const u = (sx + splat(0.5)) * splat(1 / self.width);
             const v = (sy + splat(0.5)) * splat(1 / self.height);
             const line = (sy + splat(0.5)) * splat(1.0 / scanline_period_px);
-            const scan = splat(1) - @abs(splat(2) * (line - @floor(line)) - splat(1));
+            const scan = splat(1) - @abs(splat(2) * (line - floor(line)) - splat(1));
             const edge = @min(@min(u, splat(1) - u), @min(v, splat(1) - v));
             const glass = smoothstep(0, glass_edge_width, edge);
             const rim = smoothstep(0.44, 0.5, @max(@abs(px), abs_py));
@@ -449,7 +449,7 @@ const Pass = struct {
             const pulsing = highlighted > splat(pulse_threshold);
             if (@reduce(.Or, pulsing)) {
                 const position = splat(self.phase) - (sx + splat(0.5)) * splat(phase_per_pixel);
-                const phase = position - @floor(position);
+                const phase = position - floor(position);
                 const wave = smoothstep(0, 1, splat(1) - @abs(splat(2) * phase - splat(1)));
                 const amount = @select(f32, pulsing, highlighted * wave, splat(0));
                 for (&lit, center, fill) |*to, c, f| {
@@ -496,8 +496,8 @@ const Pass = struct {
     ) [channels]Lanes {
         @setRuntimeSafety(checked);
         @setFloatMode(.optimized);
-        const fx = @floor(x);
-        const fy = @floor(y);
+        const fx = floor(x);
+        const fy = floor(y);
         const wx = filterWeight(x - fx);
         const wy = filterWeight(y - fy);
         // The warp stretches a row by a few percent, so the lanes usually read
@@ -610,6 +610,17 @@ const Pass = struct {
 
 const pulse_threshold = 0.02;
 
+/// Baseline x86_64 rounds toward zero only when converting to integers. There,
+/// @floor calls the C library once for each lane.
+const has_floor = builtin.cpu.arch != .x86_64 or builtin.cpu.has(.x86, .sse4_1);
+
+/// Round down values that fit an i32.
+inline fn floor(value: Lanes) Lanes {
+    if (has_floor) return @floor(value);
+    const whole: Lanes = @floatFromInt(@as(@Vector(lanes, i32), @intFromFloat(value)));
+    return whole - @select(f32, whole > value, splat(1), splat(0));
+}
+
 const lane_offsets: Lanes = offsets: {
     var values: [lanes]f32 = undefined;
     for (&values, 0..) |*value, i| value.* = i;
@@ -651,7 +662,7 @@ inline fn splat(value: f32) Lanes {
 
 inline fn texel(value: f32, count: u32) usize {
     @setRuntimeSafety(checked);
-    const index: i32 = @intFromFloat(@floor(value));
+    const index: i32 = @intFromFloat(value);
     return @intCast(std.math.clamp(index, 0, @as(i32, @intCast(count)) - 1));
 }
 
@@ -670,7 +681,7 @@ inline fn bilinear(a0: Lanes, a1: Lanes, b0: Lanes, b1: Lanes, wx: Lanes, wy: La
 
 /// GPUs filter with 8-bit weights, which visibly moves hard edges in dark areas.
 inline fn filterWeight(fraction: Lanes) Lanes {
-    return @floor(fraction * splat(256) + splat(0.5)) * splat(1.0 / 256.0);
+    return floor(fraction * splat(256) + splat(0.5)) * splat(1.0 / 256.0);
 }
 
 /// Scale 0...1 to an integer range, rounding to nearest.
@@ -767,6 +778,11 @@ test "a partial update equals a full one" {
             }
         }
     }
+}
+
+test "floor rounds down on both sides of zero" {
+    const values: Lanes = .{ -2.5, -2, -0.25, 0, 0.75, 1, 3455.999, 8000.5 };
+    try std.testing.expectEqual(@floor(values), floor(values));
 }
 
 test "a frame without highlights does not animate" {
