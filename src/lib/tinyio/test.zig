@@ -134,7 +134,7 @@ test "realPath and deleteFile" {
 
     // Only platforms with a real implementation.
     switch (builtin.target.os.tag) {
-        .macos, .ios, .linux, .windows => {},
+        .macos, .linux, .windows => {},
         else => return error.SkipZigTest,
     }
 
@@ -302,7 +302,7 @@ test "openFile symlink handling" {
     // Platforms where we know both symlink creation (via the testing Io)
     // and O_NOFOLLOW behave as expected.
     switch (builtin.target.os.tag) {
-        .macos, .ios, .linux => {},
+        .macos, .linux => {},
         else => return error.SkipZigTest,
     }
 
@@ -602,7 +602,7 @@ test "dirRealPathFile edge cases" {
     const testing = std.testing;
 
     switch (builtin.target.os.tag) {
-        .macos, .ios, .linux, .windows => {},
+        .macos, .linux, .windows => {},
         else => return error.SkipZigTest,
     }
 

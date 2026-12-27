@@ -297,7 +297,7 @@ pub fn fileRealPath(
 
 fn realPathFd(fd: posix.fd_t, out_buffer: []u8) File.RealPathError!usize {
     switch (builtin.target.os.tag) {
-        .dragonfly, .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => {
+        .dragonfly, .driverkit, .maccatalyst, .macos, .tvos, .visionos, .watchos => {
             var sufficient_buffer: [posix.PATH_MAX]u8 = undefined;
             @memset(&sufficient_buffer, 0);
             while (true) {
@@ -419,7 +419,7 @@ pub fn dirDeleteFile(
             // Some systems return EPERM when trying to delete a directory;
             // stat to disambiguate from a real permission error.
             .PERM => switch (builtin.target.os.tag) {
-                .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos, .netbsd, .dragonfly, .openbsd, .illumos => {
+                .driverkit, .maccatalyst, .macos, .tvos, .visionos, .watchos, .netbsd, .dragonfly, .openbsd, .illumos => {
                     var st = std.mem.zeroes(posix.Stat);
                     while (true) {
                         switch (posix.errno(fstatat_sym(
@@ -481,7 +481,7 @@ pub fn futexWaitInner(ptr: *const u32, expected: u32, timeout_ns: ?u64) void {
             }
         },
 
-        .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => {
+        .driverkit, .maccatalyst, .macos, .tvos, .visionos, .watchos => {
             const c = std.c;
             const flags: c.UL = .{
                 .op = .COMPARE_AND_WAIT,
@@ -534,7 +534,7 @@ pub fn futexWake(userdata: ?*anyopaque, ptr: *const u32, max_waiters: u32) void 
             );
         },
 
-        .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => {
+        .driverkit, .maccatalyst, .macos, .tvos, .visionos, .watchos => {
             const c = std.c;
             const flags: c.UL = .{
                 .op = .COMPARE_AND_WAIT,

@@ -15,9 +15,6 @@ pub inline fn home(io: std.Io, environ_map: *const std.process.Environ.Map, buf:
         .linux, .macos => try homeUnix(io, environ_map, buf),
         .windows => homeWindows(environ_map, buf) catch return error.BufferTooSmall,
 
-        // iOS doesn't have a user-writable home directory
-        .ios => null,
-
         else => @compileError("unimplemented"),
     };
 }
@@ -108,9 +105,6 @@ pub fn expandHome(
 
         // `~/` is not an idiom generally used on Windows
         .windows => return path,
-
-        // iOS doesn't have a user-writable home directory
-        .ios => return path,
 
         else => @compileError("unimplemented"),
     };

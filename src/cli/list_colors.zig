@@ -5,7 +5,6 @@ const Action = @import("ghostty.zig").Action;
 const args = @import("args.zig");
 const x11_color = @import("../terminal/main.zig").x11_color;
 const vaxis = @import("vaxis");
-const tui = @import("tui.zig");
 const global = @import("../global.zig");
 
 pub const Options = struct {
@@ -51,7 +50,7 @@ pub fn run(alloc: Allocator) !u8 {
     }.lessThan);
 
     var stdout: std.Io.File = .stdout();
-    if (tui.can_pretty_print and !opts.plain and try stdout.isTty(global.io())) {
+    if (!opts.plain and try stdout.isTty(global.io())) {
         var arena = std.heap.ArenaAllocator.init(alloc);
         defer arena.deinit();
         return prettyPrint(arena.allocator(), keys.items);

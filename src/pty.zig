@@ -18,7 +18,6 @@ pub const winsize = extern struct {
 
 pub const Pty = switch (builtin.target.os.tag) {
     .windows => WindowsPty,
-    .ios => NullPty,
     else => PosixPty,
 };
 
@@ -48,58 +47,6 @@ pub const ProcessInfo = enum {
             .foreground_pid => u64,
             .tty_name => [:0]const u8,
         };
-    }
-};
-
-// A pty implementation that does nothing.
-//
-// TODO: This should be removed. This is only temporary until we have
-// a termio that doesn't use a pty. This isn't used in any user-facing
-// artifacts, this is just a stopgap to get compilation to work on iOS.
-const NullPty = struct {
-    pub const Error = OpenError || GetModeError || SetSizeError || ChildPreExecError;
-
-    pub const Fd = posix.fd_t;
-
-    master: Fd,
-    slave: Fd,
-
-    pub const OpenError = error{};
-
-    pub fn open(size: winsize) OpenError!Pty {
-        _ = size;
-        return .{ .master = 0, .slave = 0 };
-    }
-
-    pub fn deinit(self: *Pty) void {
-        _ = self;
-    }
-
-    pub const GetModeError = error{GetModeFailed};
-
-    pub fn getMode(self: Pty) GetModeError!Mode {
-        _ = self;
-        return .{};
-    }
-
-    pub const SetSizeError = error{};
-
-    pub fn setSize(self: *Pty, size: winsize) SetSizeError!void {
-        _ = self;
-        _ = size;
-    }
-
-    pub const ChildPreExecError = error{};
-
-    pub fn childPreExec(self: Pty) ChildPreExecError!void {
-        _ = self;
-    }
-
-    /// Get information about the process(es) attached to the PTY. Returns
-    /// `null` if there was an error getting the information or the information
-    /// is not available on a particular platform.
-    pub fn getProcessInfo(_: *Pty, comptime info: ProcessInfo) ?ProcessInfo.Type(info) {
-        return null;
     }
 };
 
