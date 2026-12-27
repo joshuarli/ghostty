@@ -117,14 +117,6 @@ extension Ghostty.Action {
         }
     }
 
-    struct StartSearch {
-        let needle: String
-
-        init(c: ghostty_action_start_search_s) {
-            self.needle = String(cString: c.needle)
-        }
-    }
-
     enum PromptTitle {
         case surface
         case tab

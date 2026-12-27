@@ -95,15 +95,28 @@ pub const compatibility = std.StaticStringMap(
     // See: https://github.com/ghostty-org/ghostty/pull/9764
     .{ "macos-dock-drop-behavior", compatMacOSDockDropBehavior },
 
-    // Ghostty 1.4 renamed `scrollback-limit` to `scrollback-limit-bytes`
-    // when `scrollback-limit-lines` was added so the units are explicit.
-    .{ "scrollback-limit", cli.compatibilityRenamed(Config, "scrollback-limit-bytes") },
-
     // Ghostty 1.4 updated "copy-on-select", allow copying to the selection
     // clipboard (on supported operating systems), the system clipboard, or
     // both. The semantics also changed but this is the correct mapping.
     // See: https://github.com/ghostty-org/ghostty/pull/12604
     .{ "copy-on-select", compatCopyOnSelect },
+});
+
+/// Settings this fork removed on purpose, with what the user should do about
+/// each. The parser reports the text in place of "unknown field".
+pub const removed: std.StaticStringMap([:0]const u8) = .initComptime(blk: {
+    const history = "removed: this terminal keeps no history. Delete this line and use tmux for scrollback";
+    const search = "removed: this terminal has no search. Delete this line and use tmux copy mode";
+    break :blk .{
+        .{ "scrollback-limit", history },
+        .{ "scrollback-limit-bytes", history },
+        .{ "scrollback-limit-lines", history },
+        .{ "scrollback-compression", history },
+        .{ "search-foreground", search },
+        .{ "search-background", search },
+        .{ "search-selected-foreground", search },
+        .{ "search-selected-background", search },
+    };
 });
 
 /// Set Ghostty's graphical user interface language to a language other than the
@@ -1112,35 +1125,6 @@ palette: Palette = .{},
 /// Available since: 1.3.0
 @"split-preserve-zoom": SplitPreserveZoom = .{},
 
-/// The foreground and background color for search matches. This only applies
-/// to non-focused search matches, also known as candidate matches.
-///
-/// Valid values:
-///
-///   - Hex (`#RRGGBB` or `RRGGBB`)
-///   - Named X11 color
-///   - "cell-foreground" to match the cell foreground color
-///   - "cell-background" to match the cell background color
-///
-/// The default value is black text on a golden yellow background.
-@"search-foreground": TerminalColor = .{ .color = .{ .r = 0, .g = 0, .b = 0 } },
-@"search-background": TerminalColor = .{ .color = .{ .r = 0xFF, .g = 0xE0, .b = 0x82 } },
-
-/// The foreground and background color for the currently selected search match.
-/// This is the focused match that will be jumped to when using next/previous
-/// search navigation.
-///
-/// Valid values:
-///
-///   - Hex (`#RRGGBB` or `RRGGBB`)
-///   - Named X11 color
-///   - "cell-foreground" to match the cell foreground color
-///   - "cell-background" to match the cell background color
-///
-/// The default value is black text on a soft peach background.
-@"search-selected-foreground": TerminalColor = .{ .color = .{ .r = 0, .g = 0, .b = 0 } },
-@"search-selected-background": TerminalColor = .{ .color = .{ .r = 0xF2, .g = 0xA5, .b = 0x7E } },
-
 /// The command to run, usually a shell. If this is not an absolute path, it'll
 /// be looked up in the `PATH`. If this is not set, a default will be looked up
 /// from your system. The rules for the default lookup are:
@@ -1375,79 +1359,6 @@ input: RepeatableReadableIO = .{},
 /// any exit code because of the way shell processes are launched via the login
 /// command.
 @"abnormal-command-exit-runtime": u32 = 250,
-
-/// The size of the scrollback buffer in bytes. This also includes the active
-/// screen. No matter what this is set to, enough memory will always be
-/// allocated for the visible screen and anything leftover is the limit for
-/// the scrollback.
-///
-/// When this limit is reached, the oldest lines are removed from the
-/// scrollback.
-///
-/// Scrollback is stored in memory and allocated lazily up to this limit, so
-/// setting a very large limit does not immediately consume that amount of
-/// memory. On supported systems with scrollback compression enabled, Ghostty
-/// attempts to compress fully historical pages which are not currently visible
-/// while the terminal is idle. This can reduce physical memory usage, depending
-/// on the contents of the scrollback.
-///
-/// This limit always measures the uncompressed logical size of the terminal
-/// pages. Compression does not allow Ghostty to retain more history than the
-/// configured limit. Accessing compressed history restores it transparently
-/// and may increase the terminal's physical memory usage again.
-///
-/// This size is per terminal surface, not for the entire application.
-///
-/// A separate maximum can be set with `scrollback-limit-lines`; if both limits
-/// are set, then the first one reached will determine when scrollback is
-/// removed.
-///
-/// The default is 50 MB. Set this to `unlimited` to remove the byte limit.
-///
-/// This can be changed at runtime but will only affect new terminal surfaces.
-@"scrollback-limit-bytes": Limit(usize, 50_000_000) = .default,
-
-/// The maximum number of lines of scrollback to retain. This excludes
-/// the active screen. Soft-wrapped lines count as multiple lines.
-///
-/// This limit is an estimate. Internally, Ghostty will only trim lines
-/// up to the minimum allocation unit that is used internally (called a
-/// "page"). The size of a page depends on how many styles, graphemes, etc.
-/// take up the screen. In practice, this can be anywhere from a handful to
-/// a couple hundred lines. Importantly, memory is capped either way.
-/// This means that the actual limited lines will likely be slightly
-/// higher in practice.
-///
-/// The default is `unlimited`. A separate maximum can be set with
-/// `scrollback-limit-bytes`; if both limits are set, then the first one reached
-/// will determine when scrollback is removed.
-///
-/// This can be changed at runtime but will only affect new terminal surfaces.
-@"scrollback-limit-lines": Limit(usize, std.math.maxInt(usize)) = .default,
-
-/// Whether to compress scrollback pages while the terminal is idle.
-///
-/// Ghostty does its best to only compress when idle and decompress
-/// as needed. This means that compression doesn't lower IO throughput.
-/// We recommend you keep it on.
-///
-/// The scrollback limit remains an uncompressed logical limit regardless of
-/// this setting, so disabling compression can increase physical memory usage
-/// but does not change how much history is retained.
-///
-/// Text-heavy terminal history generally compresses to approximately 10% to
-/// 30% of its uncompressed page memory, corresponding to a 70% to 90% reduction
-/// in physical memory for pages which are compressed. Compression savings are
-/// content-dependent.
-///
-/// Note that the way Ghostty works is that we compress and discard the
-/// physical/resident memory but we retain virtual mappings. You will not
-/// see a decrease in virtual memory usage, but you will see a decrease
-/// in physical/memory usage.
-///
-/// Changing this at runtime affects future compression work. Pages which are
-/// already compressed remain compressed until their contents are accessed.
-@"scrollback-compression": bool = true,
 
 /// Control when the scrollbar is shown to scroll the scrollback buffer.
 ///
@@ -7109,20 +7020,6 @@ pub const Keybinds = struct {
                 .{ .performable = true },
             );
 
-            // Search
-            try self.set.putFlags(
-                alloc,
-                .{ .key = .{ .unicode = 'f' }, .mods = .{ .ctrl = true, .shift = true } },
-                .start_search,
-                .{ .performable = true },
-            );
-            try self.set.putFlags(
-                alloc,
-                .{ .key = .{ .physical = .escape } },
-                .end_search,
-                .{ .performable = true },
-            );
-
             // Terminal
             try self.set.put(
                 alloc,
@@ -7423,44 +7320,6 @@ pub const Keybinds = struct {
                 alloc,
                 .{ .key = .{ .physical = .arrow_down }, .mods = .{ .super = true } },
                 .{ .jump_to_prompt = 1 },
-            );
-
-            // Search
-            try self.set.putFlags(
-                alloc,
-                .{ .key = .{ .unicode = 'f' }, .mods = .{ .super = true } },
-                .start_search,
-                .{ .performable = true },
-            );
-            try self.set.putFlags(
-                alloc,
-                .{ .key = .{ .unicode = 'e' }, .mods = .{ .super = true } },
-                .search_selection,
-                .{ .performable = true },
-            );
-            try self.set.putFlags(
-                alloc,
-                .{ .key = .{ .unicode = 'f' }, .mods = .{ .super = true, .shift = true } },
-                .end_search,
-                .{ .performable = true },
-            );
-            try self.set.putFlags(
-                alloc,
-                .{ .key = .{ .physical = .escape } },
-                .end_search,
-                .{ .performable = true },
-            );
-            try self.set.putFlags(
-                alloc,
-                .{ .key = .{ .unicode = 'g' }, .mods = .{ .super = true } },
-                .{ .navigate_search = .next },
-                .{ .performable = true },
-            );
-            try self.set.putFlags(
-                alloc,
-                .{ .key = .{ .unicode = 'g' }, .mods = .{ .super = true, .shift = true } },
-                .{ .navigate_search = .previous },
-                .{ .performable = true },
             );
 
             // Alternate keybind, common to Mac programs
@@ -11406,67 +11265,6 @@ test "theme specifying light/dark sets theme usage in conditional state" {
     }
 }
 
-test "scrollback limits" {
-    const testing = std.testing;
-    const alloc = testing.allocator;
-
-    var cfg = try Config.default(alloc);
-    defer cfg.deinit();
-    try testing.expectEqual(
-        @as(usize, 50_000_000),
-        cfg.@"scrollback-limit-bytes".value,
-    );
-    try testing.expectEqual(
-        std.math.maxInt(usize),
-        cfg.@"scrollback-limit-lines".value,
-    );
-
-    var it: TestIterator = .{ .data = &.{
-        "--scrollback-limit-bytes=1234",
-        "--scrollback-limit-lines=567",
-    } };
-    try cfg.loadIter(alloc, &it);
-
-    try testing.expectEqual(
-        @as(usize, 1234),
-        cfg.@"scrollback-limit-bytes".value,
-    );
-    try testing.expectEqual(
-        @as(usize, 567),
-        cfg.@"scrollback-limit-lines".value,
-    );
-
-    var unlimited_it: TestIterator = .{ .data = &.{
-        "--scrollback-limit-bytes=unlimited",
-        "--scrollback-limit-lines=unlimited",
-    } };
-    try cfg.loadIter(alloc, &unlimited_it);
-
-    try testing.expectEqual(
-        std.math.maxInt(usize),
-        cfg.@"scrollback-limit-bytes".value,
-    );
-    try testing.expectEqual(
-        std.math.maxInt(usize),
-        cfg.@"scrollback-limit-lines".value,
-    );
-
-    var reset_it: TestIterator = .{ .data = &.{
-        "--scrollback-limit-bytes=",
-        "--scrollback-limit-lines=",
-    } };
-    try cfg.loadIter(alloc, &reset_it);
-
-    try testing.expectEqual(
-        @as(usize, 50_000_000),
-        cfg.@"scrollback-limit-bytes".value,
-    );
-    try testing.expectEqual(
-        std.math.maxInt(usize),
-        cfg.@"scrollback-limit-lines".value,
-    );
-}
-
 test "clipboard write limit" {
     const testing = std.testing;
     const alloc = testing.allocator;
@@ -11499,46 +11297,24 @@ test "clipboard write limit" {
     );
 }
 
-test "compatibility: scrollback-limit renamed to bytes" {
-    const testing = std.testing;
-    const alloc = testing.allocator;
-
-    var cfg = try Config.default(alloc);
-    defer cfg.deinit();
-    var it: TestIterator = .{ .data = &.{
-        "--scrollback-limit=1234",
-    } };
-    try cfg.loadIter(alloc, &it);
-
-    try testing.expectEqual(
-        @as(usize, 1234),
-        cfg.@"scrollback-limit-bytes".value,
-    );
-
-    var unlimited_it: TestIterator = .{ .data = &.{
-        "--scrollback-limit=unlimited",
-    } };
-    try cfg.loadIter(alloc, &unlimited_it);
-
-    try testing.expectEqual(
-        std.math.maxInt(usize),
-        cfg.@"scrollback-limit-bytes".value,
-    );
-}
-
-test "compatibility: invalid scrollback-limit reports invalid value" {
+test "removed settings say what to do" {
     const testing = std.testing;
     const alloc = testing.allocator;
     var cfg = try Config.default(alloc);
     defer cfg.deinit();
 
-    var it: TestIterator = .{ .data = &.{"--scrollback-limit=bogus"} };
-    try cfg.loadIter(alloc, &it);
+    for (removed.keys()) |key| {
+        const arg = try alloc.printSentinel("--{s}=1", .{key}, 0);
+        defer alloc.free(arg);
+        const before = cfg._diagnostics.items().len;
+        var it: TestIterator = .{ .data = &.{arg} };
+        try cfg.loadIter(alloc, &it);
 
-    const diagnostics = cfg._diagnostics.items();
-    try testing.expectEqual(@as(usize, 1), diagnostics.len);
-    try testing.expectEqualStrings("scrollback-limit", diagnostics[0].key);
-    try testing.expect(std.mem.startsWith(u8, diagnostics[0].message, "invalid value"));
+        const diagnostics = cfg._diagnostics.items();
+        try testing.expectEqual(before + 1, diagnostics.len);
+        try testing.expectEqualStrings(key, diagnostics[before].key);
+        try testing.expectEqualStrings(removed.get(key).?, diagnostics[before].message);
+    }
 }
 
 test "compatibility: copy-on-select true and false" {

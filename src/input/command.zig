@@ -183,34 +183,6 @@ fn actionCommands(action: Action.Key) []const Command {
             .description = "Paste the contents of the selection clipboard.",
         }},
 
-        .start_search => comptime &.{.{
-            .action = .start_search,
-            .title = "Start Search",
-            .description = "Start a search if one isn't already active.",
-        }},
-
-        .search_selection => comptime &.{.{
-            .action = .search_selection,
-            .title = "Search Selection",
-            .description = "Start a search for the current text selection.",
-        }},
-
-        .end_search => comptime &.{.{
-            .action = .end_search,
-            .title = "End Search",
-            .description = "End the current search if any and hide any GUI elements.",
-        }},
-
-        .navigate_search => comptime &.{ .{
-            .action = .{ .navigate_search = .next },
-            .title = "Next Search Result",
-            .description = "Navigate to the next search result, if any.",
-        }, .{
-            .action = .{ .navigate_search = .previous },
-            .title = "Previous Search Result",
-            .description = "Navigate to the previous search result, if any.",
-        } },
-
         .increase_font_size => comptime &.{.{
             .action = .{ .increase_font_size = 1 },
             .title = "Increase Font Size",
@@ -232,7 +204,7 @@ fn actionCommands(action: Action.Key) []const Command {
         .clear_screen => comptime &.{.{
             .action = .clear_screen,
             .title = "Clear Screen",
-            .description = "Clear the screen and scrollback.",
+            .description = "Clear the screen.",
         }},
 
         .select_all => comptime &.{.{
@@ -722,13 +694,11 @@ fn actionCommands(action: Action.Key) []const Command {
         .set_surface_title,
         .set_tab_title,
         .set_window_title,
-        .search,
         .scroll_to_row,
         .scroll_page_fractional,
         .scroll_page_lines,
         .adjust_selection,
         .jump_to_prompt,
-        .write_scrollback_file,
         .goto_tab,
         .resize_split,
         .activate_key_table,

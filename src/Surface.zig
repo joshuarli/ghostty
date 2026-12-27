@@ -183,9 +183,6 @@ readonly: bool = false,
 /// the wall clock time that has elapsed between timestamps.
 command_timer: ?std.Io.Timestamp = null,
 
-/// Search state
-search: ?Search = null,
-
 /// Used to rate limit BEL handling.
 last_bell_time: ?std.Io.Timestamp = null,
 
@@ -206,26 +203,6 @@ pub const InputEffect = enum {
     /// the surface, runtime surface, etc. pointers may all be
     /// unsafe to use so exit immediately.
     closed,
-};
-
-/// The search state for the surface.
-const Search = struct {
-    state: terminal.search.Thread,
-    thread: std.Thread,
-
-    pub fn deinit(self: *Search) void {
-        // Notify the thread to stop
-        self.state.stop.notify() catch |err| log.err(
-            "error notifying search thread to stop, may stall err={}",
-            .{err},
-        );
-
-        // Wait for the OS thread to quit
-        self.thread.join();
-
-        // Now it is safe to deinit the state
-        self.state.deinit();
-    }
 };
 
 /// Mouse state for the surface.
@@ -599,7 +576,6 @@ pub fn init(
     // Create the renderer thread
     var render_thread = try rendererpkg.Thread.init(
         alloc,
-        config,
         rt_surface,
         &self.renderer,
         &self.renderer_state,
@@ -828,9 +804,6 @@ pub fn init(
 }
 
 pub fn deinit(self: *Surface) void {
-    // Stop search thread
-    if (self.search) |*s| s.deinit();
-
     // Stop rendering thread
     {
         self.renderer_thread.stop.notify() catch |err|
@@ -1168,22 +1141,6 @@ pub fn handleMessage(self: *Surface, msg: Message) !void {
                 log.warn("apprt failed to notify command finish={}", .{err});
             };
         },
-
-        .search_total => |v| {
-            _ = try self.rt_app.performAction(
-                .{ .surface = self },
-                .search_total,
-                .{ .total = v },
-            );
-        },
-
-        .search_selected => |v| {
-            _ = try self.rt_app.performAction(
-                .{ .surface = self },
-                .search_selected,
-                .{ .selected = v },
-            );
-        },
     }
 }
 
@@ -1427,123 +1384,6 @@ fn passwordInput(self: *Surface, v: bool) !void {
     };
 
     try self.queueRender();
-}
-
-fn searchCallback(event: terminal.search.Thread.Event, ud: ?*anyopaque) void {
-    // IMPORTANT: This function is run on the SEARCH THREAD! It is NOT SAFE
-    // to access anything other than values that never change on the surface.
-    // The surface is guaranteed to be valid for the lifetime of the search
-    // thread.
-    const self: *Surface = @ptrCast(@alignCast(ud.?));
-    self.searchCallback_(event) catch |err| {
-        log.warn("error in search callback err={}", .{err});
-    };
-}
-
-fn searchCallback_(
-    self: *Surface,
-    event: terminal.search.Thread.Event,
-) !void {
-    // NOTE: This runs on the search thread.
-
-    switch (event) {
-        .viewport_matches => |matches_unowned| {
-            var arena: ArenaAllocator = .init(self.alloc);
-            errdefer arena.deinit();
-            const alloc = arena.allocator();
-
-            const matches = try alloc.dupe(terminal.highlight.Flattened, matches_unowned);
-            for (matches) |*m| m.* = try m.clone(alloc);
-
-            _ = self.renderer_thread.mailbox.push(
-                global.io(),
-                .{ .search_viewport_matches = .{
-                    .arena = arena,
-                    .matches = matches,
-                } },
-                .forever,
-            );
-            try self.renderer_thread.wakeup.notify();
-        },
-
-        .selected_match => |selected_| {
-            if (selected_) |sel| {
-                // Copy the flattened match.
-                var arena: ArenaAllocator = .init(self.alloc);
-                errdefer arena.deinit();
-                const alloc = arena.allocator();
-                const match = try sel.highlight.clone(alloc);
-
-                _ = self.renderer_thread.mailbox.push(
-                    global.io(),
-                    .{ .search_selected_match = .{
-                        .arena = arena,
-                        .match = match,
-                    } },
-                    .forever,
-                );
-
-                // Send the selected index to the surface mailbox
-                _ = self.surfaceMailbox().push(
-                    .{ .search_selected = sel.idx },
-                    .forever,
-                );
-            } else {
-                // Reset our selected match
-                _ = self.renderer_thread.mailbox.push(
-                    global.io(),
-                    .{ .search_selected_match = null },
-                    .forever,
-                );
-
-                // Reset the selected index
-                _ = self.surfaceMailbox().push(
-                    .{ .search_selected = null },
-                    .forever,
-                );
-            }
-
-            try self.renderer_thread.wakeup.notify();
-        },
-
-        .total_matches => |total| {
-            _ = self.surfaceMailbox().push(
-                .{ .search_total = total },
-                .forever,
-            );
-        },
-
-        // When we quit, tell our renderer to reset any search state.
-        .quit => {
-            _ = self.renderer_thread.mailbox.push(
-                global.io(),
-                .{ .search_selected_match = null },
-                .forever,
-            );
-            _ = self.renderer_thread.mailbox.push(
-                global.io(),
-                .{ .search_viewport_matches = .{
-                    .arena = .init(self.alloc),
-                    .matches = &.{},
-                } },
-                .forever,
-            );
-            try self.renderer_thread.wakeup.notify();
-
-            // Reset search totals in the surface
-            _ = self.surfaceMailbox().push(
-                .{ .search_total = null },
-                .forever,
-            );
-            _ = self.surfaceMailbox().push(
-                .{ .search_selected = null },
-                .forever,
-            );
-        },
-
-        // Unhandled, so far.
-        .complete => {},
-    }
 }
 
 /// Call this when modifiers change. This is safe to call even if modifiers
@@ -4948,108 +4788,6 @@ pub fn performBindingAction(self: *Surface, action: input.Binding.Action) !bool 
             self.renderer_state.terminal.fullReset();
         },
 
-        .start_search => {
-            // To save resources, we don't actually start a search here,
-            // we just notify the apprt. The real thread will start when
-            // the first needles are set.
-            return try self.rt_app.performAction(
-                .{ .surface = self },
-                .start_search,
-                .{ .needle = "" },
-            );
-        },
-
-        .search_selection => {
-            const selection = try self.selectionString(self.alloc) orelse return false;
-            defer self.alloc.free(selection);
-            return try self.rt_app.performAction(
-                .{ .surface = self },
-                .start_search,
-                .{ .needle = selection },
-            );
-        },
-
-        .end_search => {
-            // We only return that this was performed if we actually
-            // stopped a search, but we also send the apprt end_search so
-            // that GUIs can clean up stale stuff.
-            const performed = self.search != null;
-
-            if (self.search) |*s| {
-                s.deinit();
-                self.search = null;
-            }
-
-            _ = try self.rt_app.performAction(
-                .{ .surface = self },
-                .end_search,
-                {},
-            );
-
-            return performed;
-        },
-
-        .search => |text| search: {
-            const s: *Search = if (self.search) |*s| s else init: {
-                // If we're stopping the search and we had no prior search,
-                // then there is nothing to do.
-                if (text.len == 0) return false;
-
-                // We need to assign directly to self.search because we need
-                // a stable pointer back to the thread state.
-                self.search = .{
-                    .state = try .init(self.alloc, .{
-                        .mutex = self.renderer_state.mutex,
-                        .terminal = self.renderer_state.terminal,
-                        .event_cb = &searchCallback,
-                        .event_userdata = self,
-                    }),
-                    .thread = undefined,
-                };
-                const s: *Search = &self.search.?;
-                errdefer s.state.deinit();
-
-                s.thread = try .spawn(
-                    .{},
-                    terminal.search.Thread.threadMain,
-                    .{&s.state},
-                );
-                s.thread.setName(global.io(), "search") catch {};
-
-                break :init s;
-            };
-
-            // Zero-length text means stop searching.
-            if (text.len == 0) {
-                s.deinit();
-                self.search = null;
-                break :search;
-            }
-
-            _ = s.state.mailbox.push(
-                global.io(),
-                .{ .change_needle = try .init(
-                    self.alloc,
-                    text,
-                ) },
-                .forever,
-            );
-            s.state.wakeup.notify() catch {};
-        },
-
-        .navigate_search => |nav| {
-            const s: *Search = if (self.search) |*s| s else return false;
-            _ = s.state.mailbox.push(
-                global.io(),
-                .{ .select = switch (nav) {
-                    .next => .next,
-                    .previous => .prev,
-                } },
-                .forever,
-            );
-            s.state.wakeup.notify() catch {};
-        },
-
         .copy_to_clipboard => |format| {
             self.renderer_state.mutex.lockUncancelable(global.io());
             defer self.renderer_state.mutex.unlock(global.io());
@@ -5247,7 +4985,7 @@ pub fn performBindingAction(self: *Surface, action: input.Binding.Action) !bool 
             }
 
             self.queueIo(.{
-                .clear_screen = .{ .history = true },
+                .clear_screen = {},
             }, .unlocked);
         },
 
@@ -5322,11 +5060,6 @@ pub fn performBindingAction(self: *Surface, action: input.Binding.Action) !bool 
 
         .write_screen_file => |v| try self.writeScreenFile(
             .screen,
-            v,
-        ),
-
-        .write_scrollback_file => |v| try self.writeScreenFile(
-            .history,
             v,
         ),
 
@@ -5712,7 +5445,6 @@ fn closingAction(action: input.Binding.Action) bool {
 /// The portion of the screen to write for writeScreenFile.
 const WriteScreenLoc = enum {
     screen, // Full screen
-    history, // History (scrollback)
     selection, // Selected text
 };
 
@@ -5721,7 +5453,7 @@ fn writeScreenFile(
     loc: WriteScreenLoc,
     write_screen: input.Binding.Action.WriteScreen,
 ) !void {
-    // Create a temporary directory to store our scrollback.
+    // Create a temporary directory for the file.
     var tmp_dir = try internal_os.TempDir.init();
     var retain_tmp_dir = false;
     defer if (retain_tmp_dir) tmp_dir.close(.retain) else tmp_dir.deinit();
@@ -5739,7 +5471,6 @@ fn writeScreenFile(
         },
     );
 
-    // Open our scrollback file
     var file = try tmp_dir.dir.createFile(
         global.io(),
         filename,
@@ -5752,31 +5483,13 @@ fn writeScreenFile(
     var file_writer = file.writer(global.io(), &buf);
     var buf_writer = &file_writer.interface;
 
-    // Write the scrollback contents. This requires a lock.
+    // Reading the terminal requires a lock.
     {
         self.renderer_state.mutex.lockUncancelable(global.io());
         defer self.renderer_state.mutex.unlock(global.io());
 
-        // We only dump history if we have history. We still keep
-        // the file and write the empty file to the pty so that this
-        // command always works on the primary screen.
         const pages = &self.io.terminal.screens.active.pages;
         const sel_: ?terminal.Selection = switch (loc) {
-            .history => history: {
-                // We do not support this for alternate screens
-                // because they don't have scrollback anyways.
-                if (self.io.terminal.screens.active_key == .alternate) {
-                    break :history null;
-                }
-
-                break :history terminal.Selection.init(
-                    pages.getTopLeft(.history),
-                    pages.getBottomRight(.history) orelse
-                        break :history null,
-                    false,
-                );
-            },
-
             .screen => screen: {
                 break :screen terminal.Selection.init(
                     pages.getTopLeft(.screen),

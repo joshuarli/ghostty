@@ -51,10 +51,7 @@ pub const Message = union(enum) {
     size_report: SizeReport,
 
     /// Clear the screen.
-    clear_screen: struct {
-        /// Include clearing the history
-        history: bool,
-    },
+    clear_screen,
 
     /// Scroll the viewport
     scroll_viewport: terminal.Terminal.ScrollViewport,

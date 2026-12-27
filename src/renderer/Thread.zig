@@ -9,8 +9,6 @@ const xev = global.xev;
 const internal_os = @import("../os/main.zig");
 const rendererpkg = @import("../renderer.zig");
 const apprt = @import("../apprt.zig");
-const configpkg = @import("../config.zig");
-const terminalpkg = @import("../terminal/main.zig");
 const BlockingQueue = @import("../datastruct/main.zig").BlockingQueue;
 
 const Allocator = std.mem.Allocator;
@@ -62,9 +60,6 @@ cursor_h: xev.Timer,
 cursor_c: xev.Completion = .{},
 cursor_c_cancel: xev.Completion = .{},
 
-/// Incremental scrollback compression scheduling.
-compression: Compression = undefined,
-
 /// The surface we're rendering to.
 surface: *apprt.Surface,
 
@@ -77,9 +72,6 @@ state: *rendererpkg.State,
 /// The mailbox that can be used to send this thread messages. Note
 /// this is a blocking queue so if it is full you will get errors (or block).
 mailbox: *Mailbox,
-
-/// Configuration we need derived from the main config.
-config: DerivedConfig,
 
 flags: packed struct {
     /// This is true when a blinking cursor should be visible and false
@@ -96,22 +88,11 @@ flags: packed struct {
     focused: bool = true,
 } = .{},
 
-pub const DerivedConfig = struct {
-    scrollback_compression: bool,
-
-    pub fn init(config: *const configpkg.Config) DerivedConfig {
-        return .{
-            .scrollback_compression = config.@"scrollback-compression",
-        };
-    }
-};
-
 /// Initialize the thread. This does not START the thread. This only sets
 /// up all the internal state necessary prior to starting the thread. It
 /// is up to the caller to start the thread with the threadMain entrypoint.
 pub fn init(
     alloc: Allocator,
-    config: *const configpkg.Config,
     surface: *apprt.Surface,
     renderer_impl: *rendererpkg.Renderer,
     state: *rendererpkg.State,
@@ -144,9 +125,8 @@ pub fn init(
     var mailbox = try Mailbox.create(alloc);
     errdefer mailbox.destroy(alloc);
 
-    var result: Thread = .{
+    return .{
         .alloc = alloc,
-        .config = .init(config),
         .loop = loop,
         .wakeup = wakeup_h,
         .stop = stop_h,
@@ -158,14 +138,6 @@ pub fn init(
         .state = state,
         .mailbox = mailbox,
     };
-
-    // Only enable compression if we have it enabled... save some
-    // minor resources.
-    if (comptime terminalpkg.compression_enabled) {
-        result.compression = try .init();
-    }
-
-    return result;
 }
 
 /// Clean up the thread. This is only safe to call once the thread
@@ -176,8 +148,6 @@ pub fn deinit(self: *Thread) void {
     self.render_h.deinit();
     self.draw_now.deinit();
     self.cursor_h.deinit();
-    if (comptime terminalpkg.compression_enabled)
-        self.compression.deinit();
     self.loop.deinit();
 
     // Nothing can possibly access the mailbox anymore, destroy it.
@@ -393,30 +363,12 @@ fn drainMailbox(self: *Thread) !void {
             .resize => |v| self.renderer.setScreenSize(v),
 
             .change_config => |config| {
-                defer config.alloc.destroy(config.thread);
                 defer config.alloc.destroy(config.impl);
-                try self.changeConfig(config.thread);
                 try self.renderer.changeConfig(config.impl);
 
                 // The config affects what animation wakes the
                 // renderer needs (custom shaders, animation mode).
                 self.armAnimationTimer();
-            },
-
-            .search_viewport_matches => |v| {
-                // Note we don't free the new value because we expect our
-                // allocators to match.
-                if (self.renderer.search_matches) |*m| m.arena.deinit();
-                self.renderer.search_matches = v;
-                self.renderer.search_matches_dirty = true;
-            },
-
-            .search_selected_match => |v| {
-                // Note we don't free the new value because we expect our
-                // allocators to match.
-                if (self.renderer.search_selected_match) |*m| m.arena.deinit();
-                self.renderer.search_selected_match = v;
-                self.renderer.search_matches_dirty = true;
             },
 
             .macos_display_id => |v| {
@@ -426,20 +378,6 @@ fn drainMailbox(self: *Thread) !void {
             },
         }
     }
-}
-
-fn changeConfig(self: *Thread, config: *const DerivedConfig) !void {
-    // A newly enabled scheduler must reconsider existing history even when no
-    // terminal activity occurred while compression was disabled.
-    if (comptime terminalpkg.compression_enabled) {
-        if (!self.config.scrollback_compression and
-            config.scrollback_compression)
-        {
-            self.compression.activity = null;
-        }
-    }
-
-    self.config = config.*;
 }
 
 /// Trigger a draw. This will not update frame data or anything, it will
@@ -476,10 +414,6 @@ fn wakeupCallback(
 
     // Render immediately
     _ = renderCallback(t, undefined, undefined, {});
-
-    // PageList mutations maintain their own compression dirty state. Checking
-    // it here covers output, resize, and viewport scrolling uniformly.
-    t.compression.wake(t);
 
     // The below is not used anymore but if we ever want to introduce
     // a configuration to introduce a delay to coalesce renders, we can
@@ -730,105 +664,3 @@ fn cursorBlinkInterval() u64 {
 
     return CURSOR_BLINK_INTERVAL;
 }
-
-/// Schedules incremental terminal compression after renderer activity stops.
-///
-/// This owns all renderer-specific compression state. The terminal decides
-/// when compression-relevant activity changes and performs the actual work;
-/// the renderer only provides idle scheduling and avoids waiting for the
-/// terminal lock.
-const Compression = struct {
-    const idle_interval = 250;
-    const step_interval = 1;
-
-    timer: xev.Timer,
-    completion: xev.Completion = .{},
-    reset_completion: xev.Completion = .{},
-    activity: ?u64 = null,
-
-    fn init() !Compression {
-        return .{ .timer = try xev.Timer.init() };
-    }
-
-    fn deinit(self: *Compression) void {
-        self.timer.deinit();
-    }
-
-    /// Start or postpone compression after a renderer wake.
-    fn wake(self: *Compression, thread: *Thread) void {
-        // If we have no compression then don't do anything.
-        if (comptime !terminalpkg.compression_enabled) return;
-        if (!thread.config.scrollback_compression) return;
-
-        if (thread.state.mutex.tryLock()) {
-            defer thread.state.mutex.unlock(global.io());
-            const activity = thread.state.terminal.compressionActivity();
-            if (self.activity == activity) return;
-            self.activity = activity;
-        } else if (self.completion.state() == .active) {
-            return;
-        }
-
-        // Contention may mean parsing is active. Scheduling is a harmless
-        // false positive when no compression work is actually pending, but is
-        // necessary when no timer is already active.
-        self.schedule(thread, idle_interval);
-    }
-
-    /// Start the one-shot timer, or move its deadline if it is already active.
-    fn schedule(self: *Compression, thread: *Thread, delay_ms: u64) void {
-        self.timer.reset(
-            &thread.loop,
-            &self.completion,
-            &self.reset_completion,
-            delay_ms,
-            Thread,
-            thread,
-            timerCallback,
-        );
-    }
-
-    fn timerCallback(
-        thread_: ?*Thread,
-        _: *xev.Loop,
-        _: *xev.Completion,
-        result: xev.Timer.RunError!void,
-    ) xev.CallbackAction {
-        _ = result catch |err| switch (err) {
-            error.Canceled => return .disarm,
-            else => {
-                log.warn("error in compression timer err={}", .{err});
-                return .disarm;
-            },
-        };
-
-        const thread = thread_ orelse return .disarm;
-        const self = &thread.compression;
-
-        if (self.step(thread)) |delay| self.schedule(thread, delay);
-        return .disarm;
-    }
-
-    /// Try one bounded step without waiting for the terminal lock. The return
-    /// value is the delay before another attempt, or null when work is done.
-    fn step(self: *Compression, thread: *Thread) ?u64 {
-        if (!thread.config.scrollback_compression) return null;
-
-        const state = thread.state;
-        if (!state.mutex.tryLock()) return idle_interval;
-        defer state.mutex.unlock(global.io());
-
-        const activity = state.terminal.compressionActivity();
-        if (self.activity != activity) {
-            self.activity = activity;
-            return idle_interval;
-        }
-
-        return switch (state.terminal.compress(.incremental)) {
-            .pending => step_interval,
-            .unsupported,
-            .complete,
-            => null,
-        };
-    }
-};

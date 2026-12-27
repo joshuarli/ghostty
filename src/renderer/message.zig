@@ -1,10 +1,8 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const ArenaAllocator = std.heap.ArenaAllocator;
 const configpkg = @import("../config.zig");
 const font = @import("../font/main.zig");
 const renderer = @import("../renderer.zig");
-const terminal = @import("../terminal/main.zig");
 
 /// The messages that can be sent to a renderer thread.
 pub const Message = union(enum) {
@@ -48,18 +46,8 @@ pub const Message = union(enum) {
     /// The derived configuration to update the renderer with.
     change_config: struct {
         alloc: Allocator,
-        thread: *renderer.Thread.DerivedConfig,
         impl: *renderer.Renderer.DerivedConfig,
     },
-
-    /// Matches for the current viewport from the search thread. These happen
-    /// async so they may be off for a frame or two from the actually rendered
-    /// viewport. The renderer must handle this gracefully.
-    search_viewport_matches: SearchMatches,
-
-    /// The selected match from the search thread. May be null to indicate
-    /// no match currently.
-    search_selected_match: ?SearchMatch,
 
     /// The macOS display ID has changed for the window.
     macos_display_id: u32,
@@ -70,31 +58,17 @@ pub const Message = union(enum) {
     /// the renderer. On GTK, this can be caused by failing to import a DMABUF.
     presentation_health: renderer.Health,
 
-    pub const SearchMatches = struct {
-        arena: ArenaAllocator,
-        matches: []const terminal.highlight.Flattened,
-    };
-
-    pub const SearchMatch = struct {
-        arena: ArenaAllocator,
-        match: terminal.highlight.Flattened,
-    };
-
     /// Initialize a change_config message.
     pub fn initChangeConfig(alloc: Allocator, config: *const configpkg.Config) !Message {
-        const thread_ptr = try alloc.create(renderer.Thread.DerivedConfig);
-        errdefer alloc.destroy(thread_ptr);
         const config_ptr = try alloc.create(renderer.Renderer.DerivedConfig);
         errdefer alloc.destroy(config_ptr);
 
-        thread_ptr.* = renderer.Thread.DerivedConfig.init(config);
         config_ptr.* = try renderer.Renderer.DerivedConfig.init(alloc, config);
         errdefer config_ptr.deinit();
 
         return .{
             .change_config = .{
                 .alloc = alloc,
-                .thread = thread_ptr,
                 .impl = config_ptr,
             },
         };
@@ -105,7 +79,6 @@ pub const Message = union(enum) {
             .change_config => |v| {
                 v.impl.deinit();
                 v.alloc.destroy(v.impl);
-                v.alloc.destroy(v.thread);
             },
 
             else => {},

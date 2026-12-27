@@ -39,44 +39,6 @@ extension Ghostty {
         // The currently active key sequence. The sequence is not active if this is empty.
         @Published var keySequence: [KeyboardShortcut] = []
 
-        // The current search state. When non-nil, the search overlay should be shown.
-        override var searchState: SearchState? {
-            didSet {
-                if let searchState {
-                    // I'm not a Combine expert so if there is a better way to do this I'm
-                    // all ears. What we're doing here is grabbing the latest needle. If the
-                    // needle is less than 3 chars, we debounce it for a few hundred ms to
-                    // avoid kicking off expensive searches.
-                    searchNeedleCancellable = searchState.$needle
-                        .map(\.text)
-                        .removeDuplicates()
-                        .map { needle -> AnyPublisher<String, Never> in
-                            if needle.isEmpty || needle.count >= 3 {
-                                return Just(needle).eraseToAnyPublisher()
-                            } else {
-                                return Just(needle)
-                                    .delay(for: .milliseconds(300), scheduler: DispatchQueue.main)
-                                    .eraseToAnyPublisher()
-                            }
-                        }
-                        .switchToLatest()
-                        .sink { [weak self] needle in
-                            guard let surface = self?.surface else { return }
-                            let action = "search:\(needle)"
-                            ghostty_surface_binding_action(surface, action, UInt(action.lengthOfBytes(using: .utf8)))
-                        }
-                } else if oldValue != nil {
-                    searchNeedleCancellable = nil
-                    guard let surface = self.surface else { return }
-                    let action = "end_search"
-                    ghostty_surface_binding_action(surface, action, UInt(action.lengthOfBytes(using: .utf8)))
-                }
-            }
-        }
-
-        // Cancellable for search state needle changes
-        private var searchNeedleCancellable: AnyCancellable?
-
         // Cancellable for the debounced accessibility selection-change post.
         private var accessibilitySelectionCancellable: AnyCancellable?
 
@@ -419,11 +381,6 @@ extension Ghostty {
             progressReportTimer?.invalidate()
         }
 
-        override func endSearch() {
-            Ghostty.moveFocus(to: self)
-            super.endSearch()
-        }
-
         override func focusDidChange(_ focused: Bool) {
             guard let surface = self.surface else { return }
             guard self.focused != focused else { return }
@@ -677,7 +634,7 @@ extension Ghostty {
                 return event
             }
             // We should use window to perform hitTest here,
-            // because there could be some other overlays on top, like search bar
+            // because there could be some other overlays on top
             guard window.contentView?.hitTest(location) == self else { return event }
 
             // We always assume that we're resetting our mouse suppression
@@ -1677,41 +1634,9 @@ extension Ghostty {
             }
         }
 
-        @IBAction func find(_ sender: Any?) {
-            guard let surface = self.surface else { return }
-            let action = "start_search"
-            if !ghostty_surface_binding_action(surface, action, UInt(action.lengthOfBytes(using: .utf8))) {
-                AppDelegate.logger.warning("action failed action=\(action, privacy: .public)")
-            }
-        }
-
-        @IBAction func selectionForFind(_ sender: Any?) {
-            guard let surface = self.surface else { return }
-            let action = "search_selection"
-            if !ghostty_surface_binding_action(surface, action, UInt(action.lengthOfBytes(using: .utf8))) {
-                AppDelegate.logger.warning("action failed action=\(action, privacy: .public)")
-            }
-        }
-
         @IBAction func scrollToSelection(_ sender: Any?) {
             guard let surface = self.surface else { return }
             let action = "scroll_to_selection"
-            if !ghostty_surface_binding_action(surface, action, UInt(action.lengthOfBytes(using: .utf8))) {
-                AppDelegate.logger.warning("action failed action=\(action, privacy: .public)")
-            }
-        }
-
-        @IBAction func findNext(_ sender: Any?) {
-            _ = self.navigateSearchToNext()
-        }
-
-        @IBAction func findPrevious(_ sender: Any?) {
-            _ = navigateSearchToPrevious()
-        }
-
-        @IBAction func findHide(_ sender: Any?) {
-            guard let surface = self.surface else { return }
-            let action = "end_search"
             if !ghostty_surface_binding_action(surface, action, UInt(action.lengthOfBytes(using: .utf8))) {
                 AppDelegate.logger.warning("action failed action=\(action, privacy: .public)")
             }
@@ -2254,9 +2179,6 @@ extension Ghostty.SurfaceView: NSMenuItemValidation {
             let pb = NSPasteboard.ghosttySelection
             guard let str = pb.getOpinionatedStringContents() else { return false }
             return !str.isEmpty
-
-        case #selector(findHide):
-            return searchState != nil
 
         case #selector(toggleReadonly):
             item.state = readonly ? .on : .off

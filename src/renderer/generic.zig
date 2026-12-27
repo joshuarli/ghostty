@@ -163,17 +163,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
         last_bottom_node: ?usize,
         last_bottom_y: terminal.size.CellCountInt,
 
-        /// The most recent viewport matches so that we can render search
-        /// matches in the visible frame. This is provided asynchronously
-        /// from the search thread so we have the dirty flag to also note
-        /// if we need to rebuild our cells to include search highlights.
-        ///
-        /// Note that the selections MAY BE INVALID (point to PageList nodes
-        /// that do not exist anymore). These must be validated prior to use.
-        search_matches: ?renderer.Message.SearchMatches,
-        search_selected_match: ?renderer.Message.SearchMatch,
-        search_matches_dirty: bool,
-
         /// The current set of cells to render. This is rebuilt on every frame
         /// but we keep this around so that we don't reallocate. Each set of
         /// cells goes into a separate shader.
@@ -305,10 +294,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
         /// wakeup.
         kitty_animation_next_ms: ?u64 = null,
 
-        const HighlightTag = enum(u8) {
-            search_match,
-            search_match_selected,
-        };
         /// Swap chain which maintains multiple copies of the state needed to
         /// render a frame, so that we can start building the next frame while
         /// the previous frame is still being processed on the GPU.
@@ -612,10 +597,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             foreground: terminal.color.RGB,
             selection_background: ?configpkg.Config.TerminalColor,
             selection_foreground: ?configpkg.Config.TerminalColor,
-            search_background: configpkg.Config.TerminalColor,
-            search_foreground: configpkg.Config.TerminalColor,
-            search_selected_background: configpkg.Config.TerminalColor,
-            search_selected_foreground: configpkg.Config.TerminalColor,
             bold_color: ?terminal.Style.BoldColor,
             faint_opacity: u8,
             min_contrast: f32,
@@ -692,10 +673,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
 
                     .selection_background = config.@"selection-background",
                     .selection_foreground = config.@"selection-foreground",
-                    .search_background = config.@"search-background",
-                    .search_foreground = config.@"search-foreground",
-                    .search_selected_background = config.@"search-selected-background",
-                    .search_selected_foreground = config.@"search-selected-foreground",
 
                     .custom_shaders = custom_shaders,
                     .bg_image = bg_image,
@@ -773,9 +750,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 .scrollbar_dirty = false,
                 .last_bottom_node = null,
                 .last_bottom_y = 0,
-                .search_matches = null,
-                .search_selected_match = null,
-                .search_matches_dirty = false,
 
                 // Render state
                 .cells = .{},
@@ -866,8 +840,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             // shaders. Those are freed with `releaseGpuResources`.
 
             self.terminal_state.deinit(self.alloc);
-            if (self.search_selected_match) |*m| m.arena.deinit();
-            if (self.search_matches) |*m| m.arena.deinit();
 
             self.latest_frame.deinit(global.io());
 
@@ -1619,12 +1591,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     state.terminal,
                 );
 
-                // If our terminal state is dirty at all we need to redo
-                // the viewport search.
-                if (self.terminal_state.dirty != .false) {
-                    state.terminal.flags.search_viewport_dirty = true;
-                }
-
                 // Get our scrollbar out of the terminal. We synchronize
                 // the scrollbar read with frame data updates because this
                 // naturally limits the number of calls to this method (it
@@ -1701,53 +1667,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             ) catch |err| {
                 log.warn("error searching for regex links err={}", .{err});
             };
-
-            // Clear our highlight state and update.
-            if (self.search_matches_dirty or self.terminal_state.dirty != .false) {
-                self.search_matches_dirty = false;
-
-                // Clear the prior highlights
-                const row_data = self.terminal_state.row_data.slice();
-                var any_dirty: bool = false;
-                for (
-                    row_data.items(.highlights),
-                    row_data.items(.dirty),
-                ) |*highlights, *dirty| {
-                    if (highlights.items.len > 0) {
-                        highlights.clearRetainingCapacity();
-                        dirty.* = true;
-                        any_dirty = true;
-                    }
-                }
-                if (any_dirty and self.terminal_state.dirty == .false) {
-                    self.terminal_state.dirty = .partial;
-                }
-
-                // NOTE: The order below matters. Highlights added earlier
-                // will take priority.
-
-                if (self.search_selected_match) |m| {
-                    self.terminal_state.updateHighlightsFlattened(
-                        self.alloc,
-                        @backingInt(HighlightTag.search_match_selected),
-                        &.{m.match},
-                    ) catch |err| {
-                        // Not a critical error, we just won't show highlights.
-                        log.warn("error updating search selected highlight err={}", .{err});
-                    };
-                }
-
-                if (self.search_matches) |m| {
-                    self.terminal_state.updateHighlightsFlattened(
-                        self.alloc,
-                        @backingInt(HighlightTag.search_match),
-                        m.matches,
-                    ) catch |err| {
-                        // Not a critical error, we just won't show highlights.
-                        log.warn("error updating search highlights err={}", .{err});
-                    };
-                }
-            }
 
             // From this point forward no more errors.
             errdefer comptime unreachable;
@@ -2750,7 +2669,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             const row_cells = row_data.items(.cells);
             const row_dirty = row_data.items(.dirty);
             const row_selection = row_data.items(.selection);
-            const row_highlights = row_data.items(.highlights);
 
             // Sync transition bookkeeping against terminal row identity
             // so scrolling and alt-screen switches invalidate state.
@@ -2808,8 +2726,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 row_cells[0..row_len],
                 row_dirty[0..row_len],
                 row_selection[0..row_len],
-                row_highlights[0..row_len],
-            ) |y_usize, row, *cells, *dirty, selection, *highlights| {
+            ) |y_usize, row, *cells, *dirty, selection| {
                 const y: terminal.size.CellCountInt = @intCast(y_usize);
 
                 if (!rebuild) {
@@ -2829,7 +2746,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     cells,
                     preedit_range,
                     selection,
-                    highlights,
                     links,
                     fg_now_ms,
                 ) catch |err| {
@@ -3014,7 +2930,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             cells: *std.MultiArrayList(terminal.RenderState.Cell),
             preedit_range: ?PreeditRange,
             selection: ?[2]terminal.size.CellCountInt,
-            highlights: *const std.ArrayList(terminal.RenderState.Highlight),
             links: *const terminal.RenderState.CellSet,
             now_ms: u64,
         ) !void {
@@ -3156,40 +3071,13 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     .{};
 
                 // True if this cell is selected
-                const selected: enum {
-                    false,
-                    selection,
-                    search,
-                    search_selected,
-                } = selected: {
-                    // Order below matters for precedence.
-
-                    // Selection should take the highest precedence.
+                const selected = selected: {
+                    const sel = selection orelse break :selected false;
                     const x_compare = if (wide == .spacer_tail)
                         x -| 1
                     else
                         x;
-                    if (selection) |sel| {
-                        if (x_compare >= sel[0] and
-                            x_compare <= sel[1]) break :selected .selection;
-                    }
-
-                    // If we're highlighted, then we're selected. In the
-                    // future we want to use a different style for this
-                    // but this to get started.
-                    for (highlights.items) |hl| {
-                        if (x_compare >= hl.range[0] and
-                            x_compare <= hl.range[1])
-                        {
-                            const tag: HighlightTag = @fromBackingInt(hl.tag);
-                            break :selected switch (tag) {
-                                .search_match => .search,
-                                .search_match_selected => .search_selected,
-                            };
-                        }
-                    }
-
-                    break :selected .false;
+                    break :selected x_compare >= sel[0] and x_compare <= sel[1];
                 };
 
                 // The `_style` suffixed values are the colors based on
@@ -3212,26 +3100,14 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     //
                     // If no configuration, then our selection background
                     // is our foreground color.
-                    .selection => if (self.config.selection_background) |v| switch (v) {
+                    true => if (self.config.selection_background) |v| switch (v) {
                         .color => |color| color.toTerminalRGB(),
                         .@"cell-foreground" => if (style.flags.inverse) bg_style else fg_style,
                         .@"cell-background" => if (style.flags.inverse) fg_style else bg_style,
                     } else state.colors.foreground,
 
-                    .search => switch (self.config.search_background) {
-                        .color => |color| color.toTerminalRGB(),
-                        .@"cell-foreground" => if (style.flags.inverse) bg_style else fg_style,
-                        .@"cell-background" => if (style.flags.inverse) fg_style else bg_style,
-                    },
-
-                    .search_selected => switch (self.config.search_selected_background) {
-                        .color => |color| color.toTerminalRGB(),
-                        .@"cell-foreground" => if (style.flags.inverse) bg_style else fg_style,
-                        .@"cell-background" => if (style.flags.inverse) fg_style else bg_style,
-                    },
-
                     // Not selected
-                    .false => if (style.flags.inverse != isCovering(cell.codepoint()))
+                    false => if (style.flags.inverse != isCovering(cell.codepoint()))
                         // Two cases cause us to invert (use the fg color as the bg)
                         // - The "inverse" style flag.
                         // - A "covering" glyph; we use fg for bg in that
@@ -3256,25 +3132,13 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     // - Cell is selected, not inverted, and set to cell-background
                     // - Cell is inverted and not selected
                     break :fg switch (selected) {
-                        .selection => if (self.config.selection_foreground) |v| switch (v) {
+                        true => if (self.config.selection_foreground) |v| switch (v) {
                             .color => |color| color.toTerminalRGB(),
                             .@"cell-foreground" => if (style.flags.inverse) final_bg else fg_style,
                             .@"cell-background" => if (style.flags.inverse) fg_style else final_bg,
                         } else state.colors.background,
 
-                        .search => switch (self.config.search_foreground) {
-                            .color => |color| color.toTerminalRGB(),
-                            .@"cell-foreground" => if (style.flags.inverse) final_bg else fg_style,
-                            .@"cell-background" => if (style.flags.inverse) fg_style else final_bg,
-                        },
-
-                        .search_selected => switch (self.config.search_selected_foreground) {
-                            .color => |color| color.toTerminalRGB(),
-                            .@"cell-foreground" => if (style.flags.inverse) final_bg else fg_style,
-                            .@"cell-background" => if (style.flags.inverse) fg_style else final_bg,
-                        },
-
-                        .false => if (style.flags.inverse)
+                        false => if (style.flags.inverse)
                             final_bg
                         else
                             fg_style,
@@ -3291,7 +3155,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 const fg_duration_ms = self.config.foreground_color_transition_ms;
                 var paint_fg: terminal.color.RGB = fg;
                 if (fg_duration_ms > 0) paint_fg = paint_fg: {
-                    const plain = selected == .false and
+                    const plain = !selected and
                         !style.flags.inverse and
                         !style.flags.invisible;
                     const id: fg_transition.Identity = .{
@@ -3323,7 +3187,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                         const default: u8 = 255;
 
                         // Cells that are selected should be fully opaque.
-                        if (selected != .false) break :bg_alpha default;
+                        if (selected) break :bg_alpha default;
 
                         // Cells that are reversed should be fully opaque.
                         if (style.flags.inverse) break :bg_alpha default;

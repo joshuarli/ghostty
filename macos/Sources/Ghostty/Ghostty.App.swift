@@ -731,18 +731,6 @@ extension Ghostty {
             case GHOSTTY_ACTION_CLOSE_ALL_WINDOWS:
                 closeAllWindows(app, target: target)
 
-            case GHOSTTY_ACTION_START_SEARCH:
-                startSearch(app, target: target, v: action.action.start_search)
-
-            case GHOSTTY_ACTION_END_SEARCH:
-                return endSearch(app, target: target)
-
-            case GHOSTTY_ACTION_SEARCH_TOTAL:
-                searchTotal(app, target: target, v: action.action.search_total)
-
-            case GHOSTTY_ACTION_SEARCH_SELECTED:
-                searchSelected(app, target: target, v: action.action.search_selected)
-
             case GHOSTTY_ACTION_COMMAND_FINISHED:
                 commandFinished(app, target: target, v: action.action.command_finished)
 
@@ -2185,105 +2173,6 @@ extension Ghostty {
                         SwiftUI.Notification.Name.ScrollbarKey: scrollbar
                     ]
                 )
-
-            default:
-                assertionFailure()
-            }
-        }
-
-        private static func startSearch(
-            _ app: ghostty_app_t,
-            target: ghostty_target_s,
-            v: ghostty_action_start_search_s) {
-            switch target.tag {
-            case GHOSTTY_TARGET_APP:
-                Ghostty.logger.warning("start_search does nothing with an app target")
-                return
-
-            case GHOSTTY_TARGET_SURFACE:
-                guard let surface = target.target.surface else { return }
-                guard let surfaceView = self.surfaceView(from: surface) else { return }
-
-                let startSearch = Ghostty.Action.StartSearch(c: v)
-                DispatchQueue.main.async {
-                    if let searchState = surfaceView.searchState {
-                        if !startSearch.needle.isEmpty {
-                            searchState.setNeedle(startSearch.needle)
-                        }
-                    } else {
-                        surfaceView.searchState = Ghostty.SurfaceView.SearchState(from: startSearch)
-                    }
-
-                    NotificationCenter.default.post(name: .ghosttySearchFocus, object: surfaceView)
-                }
-
-            default:
-                assertionFailure()
-            }
-        }
-
-        private static func endSearch(
-            _ app: ghostty_app_t,
-            target: ghostty_target_s) -> Bool {
-            switch target.tag {
-            case GHOSTTY_TARGET_APP:
-                Ghostty.logger.warning("end_search does nothing with an app target")
-                return false
-
-            case GHOSTTY_TARGET_SURFACE:
-                guard let surface = target.target.surface else { return false }
-                guard let surfaceView = self.surfaceView(from: surface) else { return false }
-
-                DispatchQueue.main.async {
-                    surfaceView.endSearch()
-                }
-                return true
-            default:
-                assertionFailure()
-                return false
-            }
-        }
-
-        private static func searchTotal(
-            _ app: ghostty_app_t,
-            target: ghostty_target_s,
-            v: ghostty_action_search_total_s) {
-            switch target.tag {
-            case GHOSTTY_TARGET_APP:
-                Ghostty.logger.warning("search_total does nothing with an app target")
-                return
-
-            case GHOSTTY_TARGET_SURFACE:
-                guard let surface = target.target.surface else { return }
-                guard let surfaceView = self.surfaceView(from: surface) else { return }
-
-                let total: UInt? = v.total >= 0 ? UInt(v.total) : nil
-                DispatchQueue.main.async {
-                    surfaceView.searchState?.total = total
-                }
-
-            default:
-                assertionFailure()
-            }
-        }
-
-        private static func searchSelected(
-            _ app: ghostty_app_t,
-            target: ghostty_target_s,
-            v: ghostty_action_search_selected_s) {
-            switch target.tag {
-            case GHOSTTY_TARGET_APP:
-                Ghostty.logger.warning("search_selected does nothing with an app target")
-                return
-
-            case GHOSTTY_TARGET_SURFACE:
-                guard let surface = target.target.surface else { return }
-                guard let surfaceView = self.surfaceView(from: surface) else { return }
-
-                let selected: UInt? = v.selected >= 0 ? UInt(v.selected) : nil
-                DispatchQueue.main.async {
-                    surfaceView.searchState?.selected = selected
-                }
 
             default:
                 assertionFailure()

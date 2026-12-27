@@ -18,12 +18,6 @@ extension Backport where Content: Scene {
     // None currently
 }
 
-/// Result type for backported onKeyPress handler
-enum BackportKeyPressResult {
-    case handled
-    case ignored
-}
-
 extension Backport where Content: View {
     func pointerVisibility(_ v: BackportVisibility) -> some View {
         if #available(macOS 15, *) {
@@ -36,20 +30,6 @@ extension Backport where Content: View {
     func pointerStyle(_ style: BackportPointerStyle?) -> some View {
         if #available(macOS 15, *) {
             return content.pointerStyle(style?.official)
-        } else {
-            return content
-        }
-    }
-
-    /// Backported onKeyPress that works on macOS 14+ and is a no-op on macOS 13.
-    func onKeyPress(_ key: KeyEquivalent, action: @escaping (EventModifiers) -> BackportKeyPressResult) -> some View {
-        if #available(macOS 14, *) {
-            return content.onKeyPress(key, phases: .down, action: { keyPress in
-                switch action(keyPress.modifiers) {
-                case .handled: return .handled
-                case .ignored: return .ignored
-                }
-            })
         } else {
             return content
         }
@@ -112,63 +92,6 @@ enum BackportGlass {
         switch self {
         case .regular: return .regular
         case .clear: return .clear
-        }
-    }
-}
-
-/// Backported `TextField` that supports text selection on macOS 26 and up. The `selection`
-/// has no effect on versions below macOS 26.
-///
-/// Although the API is available from macOS 15, we force it to be 26. Because on macOS 15,
-/// SwiftUI will crash when deleting texts, even for this simple example.
-///
-///     struct ContentView: View {
-///         @State private var text = ""
-///         @State private var selection: TextSelection?
-///         var body: some View {
-///             TextField("Search", text: $text, selection: $selection)
-///         }
-///     }
-struct BackportSelectionTextField: View {
-    private let titleKey: LocalizedStringKey
-    @Binding private var text: String
-    @Binding private var textSelection: Range<String.Index>?
-
-    init(
-        _ titleKey: LocalizedStringKey,
-        text: Binding<String>,
-        selection: Binding<Range<String.Index>?>
-    ) {
-        self.titleKey = titleKey
-        self._text = text
-        self._textSelection = selection
-    }
-
-    var body: some View {
-        if #available(macOS 26, *) {
-            TextField(
-                titleKey,
-                text: _text,
-                selection: Binding(
-                    get: {
-                        if let textSelection {
-                            TextSelection(range: textSelection)
-                        } else {
-                            nil
-                        }
-                    },
-                    set: { selection in
-                        if let selection,
-                           case .selection(let range) = selection.indices {
-                            self.textSelection = range
-                        } else {
-                            self.textSelection = nil
-                        }
-                    }
-                )
-            )
-        } else {
-            TextField(titleKey, text: _text)
         }
     }
 }

@@ -150,12 +150,6 @@ pub const Message = union(enum) {
     /// The scrollbar state changed for the surface.
     scrollbar: terminal.Scrollbar,
 
-    /// Search progress update
-    search_total: ?usize,
-
-    /// Selected search index change
-    search_selected: ?usize,
-
     /// Renderer pushed a new frame, redraw this surface.
     redraw,
 

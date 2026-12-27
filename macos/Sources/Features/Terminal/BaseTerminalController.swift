@@ -1445,28 +1445,8 @@ class BaseTerminalController: NSWindowController,
         }
     }
 
-    @IBAction func find(_ sender: Any) {
-        focusedSurface?.find(sender)
-    }
-
-    @IBAction func selectionForFind(_ sender: Any) {
-        focusedSurface?.selectionForFind(sender)
-    }
-
     @IBAction func scrollToSelection(_ sender: Any) {
         focusedSurface?.scrollToSelection(sender)
-    }
-
-    @IBAction func findNext(_ sender: Any) {
-        focusedSurface?.findNext(sender)
-    }
-
-    @IBAction func findPrevious(_ sender: Any) {
-        focusedSurface?.findPrevious(sender)
-    }
-
-    @IBAction func findHide(_ sender: Any) {
-        focusedSurface?.findHide(sender)
     }
 
     @objc func resetTerminal(_ sender: Any) {
@@ -1496,17 +1476,7 @@ class BaseTerminalController: NSWindowController,
     }
 }
 
-extension BaseTerminalController: NSMenuItemValidation {
-    func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        switch item.action {
-        case #selector(findHide):
-            return focusedSurface?.searchState != nil
-
-        default:
-            return true
-        }
-    }
-
+extension BaseTerminalController {
     // MARK: - Surface Color Scheme
 
     /// Update the surface tree's color scheme only when it actually changes.

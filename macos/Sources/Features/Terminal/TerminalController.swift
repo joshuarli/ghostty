@@ -1769,8 +1769,8 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
 
 // MARK: NSMenuItemValidation
 
-extension TerminalController {
-    override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+extension TerminalController: NSMenuItemValidation {
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(closeTabsOnTheRight):
             guard let window, let tabGroup = window.tabGroup else { return false }
@@ -1795,7 +1795,7 @@ extension TerminalController {
             return defaultSize?.isChanged(for: window) ?? false
 
         default:
-            return super.validateMenuItem(item)
+            return true
         }
     }
 }

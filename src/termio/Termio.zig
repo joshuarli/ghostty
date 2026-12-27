@@ -273,8 +273,7 @@ pub fn init(self: *Termio, alloc: Allocator, opts: termio.Options) !void {
         break :opts .{
             .cols = grid_size.columns,
             .rows = grid_size.rows,
-            .max_scrollback_bytes = opts.full_config.@"scrollback-limit-bytes".optional(),
-            .max_scrollback_lines = opts.full_config.@"scrollback-limit-lines".optional(),
+            .max_scrollback_bytes = 0,
             .default_modes = default_modes,
             .default_cursor_style = opts.config.cursor_style,
             .default_cursor_blink = opts.config.cursor_blink,
@@ -599,7 +598,7 @@ pub fn resetSynchronizedOutput(self: *Termio) void {
 }
 
 /// Clear the screen.
-pub fn clearScreen(self: *Termio, td: *ThreadData, history: bool) !void {
+pub fn clearScreen(self: *Termio, td: *ThreadData) !void {
     {
         self.renderer_state.mutex.lockUncancelable(global.io());
         defer self.renderer_state.mutex.unlock(global.io());
@@ -615,9 +614,6 @@ pub fn clearScreen(self: *Termio, td: *ThreadData, history: bool) !void {
 
         // If we're not at a prompt, we just delete above the cursor.
         if (!self.terminal.cursorIsAtPrompt()) {
-            // Clear our scrollback
-            if (history) self.terminal.eraseDisplay(.scrollback, false);
-
             if (self.terminal.screens.active.cursor.y > 0) {
                 self.terminal.screens.active.eraseActive(
                     self.terminal.screens.active.cursor.y - 1,
@@ -642,13 +638,7 @@ pub fn clearScreen(self: *Termio, td: *ThreadData, history: bool) !void {
 
         // At a prompt, we want to first fully clear the screen, and then after
         // send a FF (0x0C) to the shell so that it can repaint the screen.
-        //
-        // Here a complete erase scrolls the screen into the scrollback
-        // rather than erasing it (see Terminal.eraseDisplay), so the
-        // scrollback must be erased after the screen. Erasing it first
-        // would leave the screen behind in the scrollback.
         self.terminal.eraseDisplay(.complete, false);
-        if (history) self.terminal.eraseDisplay(.scrollback, false);
     }
 
     // If we reached here it means we're at a prompt, so we send a form-feed.

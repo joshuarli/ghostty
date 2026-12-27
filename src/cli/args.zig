@@ -50,6 +50,10 @@ pub const Error = error{
 /// the old values would NOT error, then the caller should handle that
 /// downstream after parsing is done, not through this method.
 ///
+/// If the destination type has a decl "removed", it must be of type
+/// std.StaticStringMap([:0]const u8). It maps the name of a field that no
+/// longer exists to the diagnostic reported in place of "unknown field".
+///
 /// Note: If the arena is already non-null, then it will be used. In this
 /// case, in the case of an error some memory might be leaked into the arena.
 pub fn parse(
@@ -168,7 +172,12 @@ pub fn parse(
                 // OOM is not recoverable since we need to allocate to
                 // track more error messages.
                 error.OutOfMemory => return err,
-                error.InvalidField => "unknown field",
+                error.InvalidField => removed: {
+                    if (@hasDecl(T, "removed")) {
+                        if (T.removed.get(key)) |message| break :removed message;
+                    }
+                    break :removed "unknown field";
+                },
                 error.ValueRequired => formatValueRequired(T, arena_alloc, key) catch "value required",
                 error.InvalidValue => formatInvalidValue(T, arena_alloc, key, value) catch "invalid value",
                 else => try arena_alloc.printSentinel(
