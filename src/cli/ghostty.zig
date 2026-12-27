@@ -19,6 +19,7 @@ const explain_config = @import("explain_config.zig");
 const validate_config = @import("validate_config.zig");
 const crash_report = @import("crash_report.zig");
 const show_face = @import("show_face.zig");
+const show_terminfo = @import("show_terminfo.zig");
 const boo = @import("boo.zig");
 const new_window = @import("new_window.zig");
 const new_tab = @import("new_tab.zig");
@@ -71,6 +72,9 @@ pub const Action = enum {
 
     // Show which font face Ghostty loads a codepoint from.
     @"show-face",
+
+    // Print the terminfo entry in source form
+    @"show-terminfo",
 
     // List, (eventually) view, and (eventually) send crash reports.
     @"crash-report",
@@ -175,6 +179,7 @@ pub const Action = enum {
             .@"validate-config" => try validate_config.run(alloc),
             .@"crash-report" => try crash_report.run(alloc),
             .@"show-face" => try show_face.run(alloc),
+            .@"show-terminfo" => try show_terminfo.run(alloc),
             .boo => try boo.run(alloc),
             .mute => try mute.run(alloc),
             .@"new-window" => try new_window.run(alloc),
@@ -219,6 +224,7 @@ pub const Action = enum {
                 .@"validate-config" => validate_config.Options,
                 .@"crash-report" => crash_report.Options,
                 .@"show-face" => show_face.Options,
+                .@"show-terminfo" => show_terminfo.Options,
                 .boo => boo.Options,
                 .mute => mute.Options,
                 .@"new-window" => new_window.Options,
