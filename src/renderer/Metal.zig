@@ -271,7 +271,7 @@ fn exportFrame(self: *Metal, target: Target) !void {
     const pixels = try alloc.alloc(u8, target.width * target.height * 4);
     errdefer alloc.free(pixels);
 
-    target.surface.lock();
+    try target.surface.lock();
     defer target.surface.unlock();
     const base = target.surface.getBaseAddress() orelse return error.MetalFailed;
     const stride = target.surface.getBytesPerRow();

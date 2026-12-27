@@ -73,12 +73,15 @@ pub fn loadFromFiles(
     var default_buf: [std.Io.Dir.max_path_bytes + 1]u8 = undefined;
     if (items.len == 0) switch (default) {
         .none => {},
-        .embedded => try list.append(alloc_gpa, try fromSource(
-            alloc_gpa,
-            "black-phosphor-pulse.glsl",
-            @embedFile("shaders/black-phosphor-pulse.glsl"),
-            target,
-        )),
+        .embedded => {
+            try list.ensureUnusedCapacity(alloc_gpa, 1);
+            list.appendAssumeCapacity(try fromSource(
+                alloc_gpa,
+                "black-phosphor-pulse.glsl",
+                @embedFile("shaders/black-phosphor-pulse.glsl"),
+                target,
+            ));
+        },
         .user_file => if (defaultShaderPath(&default_buf)) |path| {
             default_item[0] = .{ .optional = path };
             items = &default_item;
@@ -150,7 +153,8 @@ pub fn loadFromFile(
     return fromSource(alloc_gpa, path, src, target);
 }
 
-/// Convert a shader to the target language. The name is only for messages.
+/// Convert a shader to the target language. The caller frees the result with
+/// alloc_gpa. The name is only for messages.
 pub fn fromSource(
     alloc_gpa: Allocator,
     name: []const u8,

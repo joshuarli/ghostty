@@ -83,12 +83,12 @@ pub const IOSurface = opaque {
         );
     }
 
-    pub inline fn lock(self: *IOSurface) void {
-        _ = c.IOSurfaceLock(
+    pub inline fn lock(self: *IOSurface) error{LockFailed}!void {
+        if (c.IOSurfaceLock(
             @ptrCast(self),
             0,
             null,
-        );
+        ) != 0) return error.LockFailed;
     }
     pub inline fn unlock(self: *IOSurface) void {
         _ = c.IOSurfaceUnlock(

@@ -8,8 +8,8 @@ pub const ExportedFrame = union(enum) {
     dmabuf: DummyDmabuf,
     memory: Memory,
 
-    /// A backend that uses this type never produces GPU buffers. Keep the variant so
-    /// apprt presentation code remains shared; it is never selected.
+    /// Exported frames are always in memory. Keep the variant so apprt
+    /// presentation code remains shared; it is never selected.
     pub const DummyDmabuf = struct {
         pub fn deinit(self: DummyDmabuf) void {
             _ = self;
