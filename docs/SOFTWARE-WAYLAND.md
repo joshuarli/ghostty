@@ -69,9 +69,17 @@ The target is sRGB encoded. The default `linear-corrected` blending decodes to
 uses the same luminance mapping as the GPU shaders. The `native` mode blends in
 encoded space.
 
-Custom GLSL and CRT shaders are a GPU-profile feature. The software profile
-logs `custom shaders are unsupported by this renderer; ignoring them` and keeps
-running with the built-in raster pipeline.
+Custom GLSL is a GPU-profile feature. The software profile logs `custom shaders
+are unsupported by this renderer; ignoring them` and keeps running with the
+built-in raster pipeline.
+
+`crt-effect = true` draws one fixed effect, the port of
+`src/renderer/shaders/black-phosphor-pulse.glsl` in
+`src/renderer/software/crt.zig`. It is off by default in this profile. The
+effect reads the finished target and writes a second buffer, which is what gets
+presented. It redraws the rows whose source changed and the spans that pulse,
+and asks for animation frames only while something pulses. On macOS,
+`src/renderer/metal/crt_test.zig` runs the shader on the GPU and compares.
 
 ## Presentation
 
