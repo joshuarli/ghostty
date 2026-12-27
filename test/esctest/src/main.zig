@@ -253,7 +253,18 @@ fn resizeWindow(h: *Handler, req: Handler.ResizeWindow) void {
     };
 
     const ws: std.c.winsize = .{ .row = new_rows, .col = new_cols, .xpixel = 0, .ypixel = 0 };
-    _ = std.c.ioctl(pty, std.c.T.IOCSWINSZ, &ws);
+    // Darwin uses unsigned long for _IOW('t', 103, struct winsize).
+    // Zig 0.17 declares a signed int request and omits TIOCSWINSZ.
+    const darwin = struct {
+        extern "c" fn ioctl(fd: std.c.fd_t, request: c_ulong, ...) c_int;
+    };
+    const result = if (@import("builtin").os.tag == .macos)
+        darwin.ioctl(pty, 0x80087467, &ws)
+    else
+        std.c.ioctl(pty, std.c.T.IOCSWINSZ, &ws);
+    if (result < 0) {
+        std.log.err("setting pty size to {d}x{d} failed", .{ new_cols, new_rows });
+    }
 }
 
 /// Answer as a VT520, the terminal esctest's highest VT level tests.
