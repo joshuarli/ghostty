@@ -21,7 +21,7 @@ zig build -Dapp-runtime=wayland -Drenderer=software \
 ```
 
 The release workflow publishes this build for x86_64 as its own artifact,
-`ghostty-custom-software-x86_64-linux-musl.tar.gz`, after running the Wayland and
+`ghostty-custom-software-x86_64-linux-musl.tar.xz`, after running the Wayland and
 renderer tests and checking for zero `PT_INTERP` and `DT_NEEDED` entries. The
 build needs `libxkbcommon-static` and `libffi-dev` on Alpine. An aarch64 static
 artifact is not built: the static `libxkbcommon.a` and host `/usr/include` must
