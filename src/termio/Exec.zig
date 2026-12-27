@@ -1567,6 +1567,7 @@ pub const ReadThread = struct {
             .{ .fd = quit, .events = posix.POLL.IN, .revents = undefined },
             .{ .fd = pipeline.idle_read_fd, .events = posix.POLL.IN, .revents = undefined },
         };
+        var hung_up = false;
 
         while (true) {
             // Claim the next free buffer. This blocks only when the
@@ -1744,10 +1745,15 @@ pub const ReadThread = struct {
             }
 
             // If our pty fd is closed, then we're also done with our
-            // read thread.
+            // read thread. What the child wrote just before it exited may
+            // still be queued, so first read until a pass finds nothing.
             if (pollfds[0].revents & posix.POLL.HUP != 0) {
-                log.info("pty fd closed, read thread exiting", .{});
-                return;
+                const queued = pollfds[0].revents & posix.POLL.IN != 0;
+                if (!queued or (hung_up and total == 0)) {
+                    log.info("pty fd closed, read thread exiting", .{});
+                    return;
+                }
+                hung_up = true;
             }
         }
     }
