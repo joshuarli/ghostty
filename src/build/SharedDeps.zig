@@ -248,10 +248,10 @@ pub fn add(
         .optimize = optimize,
     });
 
-    // Freetype. We always include this even if our font backend doesn't
-    // use it because Dear Imgui uses Freetype.
+    // Freetype. Dear ImGui uses it even if our font backend doesn't.
+    const freetype = self.config.inspector or self.config.font_backend.hasFreetype();
     _ = b.systemIntegrationOption("freetype", .{}); // Shows it in help
-    if (b.lazyDependency("freetype", .{
+    if (freetype) if (b.lazyDependency("freetype", .{
         .target = target,
         .optimize = optimize,
         .@"enable-libpng" = true,
@@ -270,7 +270,7 @@ pub fn add(
                 freetype_dep.artifact("freetype").getEmittedBin(),
             );
         }
-    }
+    };
 
     // Harfbuzz
     _ = b.systemIntegrationOption("harfbuzz", .{}); // Shows it in help
@@ -326,10 +326,10 @@ pub fn add(
     }
 
     // Libpng - Ghostty doesn't actually use this directly, its only used
-    // through dependencies, so we only need to add it to our static
+    // through Freetype, so we only need to add it to our static
     // libs list if we're not using system integration. The dependencies
     // will handle linking it.
-    if (!b.systemIntegrationOption("libpng", .{})) {
+    if (freetype and !b.systemIntegrationOption("libpng", .{})) {
         if (b.lazyDependency("libpng", .{
             .target = target,
             .optimize = optimize,
@@ -343,7 +343,7 @@ pub fn add(
     }
 
     // Zlib - same as libpng, only used through dependencies.
-    if (!b.systemIntegrationOption("zlib", .{})) {
+    if (freetype and !b.systemIntegrationOption("zlib", .{})) {
         if (b.lazyDependency("zlib", .{
             .target = target,
             .optimize = optimize,
@@ -625,7 +625,7 @@ pub fn add(
         // This is LGPL but since our source code is open source we are
         // in compliance with the LGPL since end users can modify this
         // build script to replace the bundled libintl with their own.
-        if (b.lazyDependency("libintl", .{
+        if (self.config.i18n) if (b.lazyDependency("libintl", .{
             .target = target,
             .optimize = optimize,
         })) |libintl_dep| {
@@ -634,7 +634,7 @@ pub fn add(
                 b.allocator,
                 libintl_dep.artifact("intl").getEmittedBin(),
             );
-        }
+        };
     }
 
     // cimgui (terminal inspector only)
