@@ -17,7 +17,6 @@ const edit_config = @import("edit_config.zig");
 const show_config = @import("show_config.zig");
 const explain_config = @import("explain_config.zig");
 const validate_config = @import("validate_config.zig");
-const crash_report = @import("crash_report.zig");
 const show_face = @import("show_face.zig");
 const show_terminfo = @import("show_terminfo.zig");
 const boo = @import("boo.zig");
@@ -75,9 +74,6 @@ pub const Action = enum {
 
     // Print the terminfo entry in source form
     @"show-terminfo",
-
-    // List, (eventually) view, and (eventually) send crash reports.
-    @"crash-report",
 
     // Boo!
     boo,
@@ -177,7 +173,6 @@ pub const Action = enum {
             .@"show-config" => try show_config.run(alloc),
             .@"explain-config" => try explain_config.run(alloc),
             .@"validate-config" => try validate_config.run(alloc),
-            .@"crash-report" => try crash_report.run(alloc),
             .@"show-face" => try show_face.run(alloc),
             .@"show-terminfo" => try show_terminfo.run(alloc),
             .boo => try boo.run(alloc),
@@ -222,7 +217,6 @@ pub const Action = enum {
                 .@"show-config" => show_config.Options,
                 .@"explain-config" => explain_config.Options,
                 .@"validate-config" => validate_config.Options,
-                .@"crash-report" => crash_report.Options,
                 .@"show-face" => show_face.Options,
                 .@"show-terminfo" => show_terminfo.Options,
                 .boo => boo.Options,

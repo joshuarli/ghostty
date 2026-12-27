@@ -26,7 +26,6 @@ font_backend: FontBackend = .freetype,
 
 /// Feature flags
 inspector: bool = true,
-sentry: bool = true,
 simd: bool = true,
 
 /// Ghostty exe properties
@@ -185,20 +184,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
 
     //---------------------------------------------------------------
     // Feature Flags
-
-    config.sentry = b.option(
-        bool,
-        "sentry",
-        "Build with Sentry crash reporting. Default for macOS is true, false for any other system.",
-    ) orelse sentry: {
-        switch (target.result.os.tag) {
-            .macos => break :sentry true,
-
-            // Note its false for linux because the crash reports on Linux
-            // don't have much useful information.
-            else => break :sentry false,
-        }
-    };
 
     config.simd = b.option(
         bool,
@@ -616,7 +601,6 @@ pub fn addOptions(self: *const Config, step: *std.Build.Step.Options) !void {
     // We need to break these down individual because addOption doesn't
     // support all types.
     step.addOption(bool, "inspector", self.inspector);
-    step.addOption(bool, "sentry", self.sentry);
     step.addOption(bool, "simd", self.simd);
     step.addOption(ApprtRuntime, "app_runtime", self.app_runtime);
     step.addOption(FontBackend, "font_backend", self.font_backend);

@@ -9,7 +9,6 @@ const shader_compilers = build_config.renderer != .software;
 const glslang = if (shader_compilers) @import("glslang") else struct {};
 const harfbuzz = @import("harfbuzz");
 const oni = @import("oniguruma");
-const crash = @import("crash/main.zig");
 const renderer = @import("renderer.zig");
 const apprt = @import("apprt.zig");
 const assert = @import("quirks.zig").inlineAssert;
@@ -181,27 +180,6 @@ pub fn init(opts: InitOpts) !void {
     // As early as possible, initialize our resource limits.
     self.rlimits = .init();
 
-    if (build_options.sentry) {
-        // Initialize our crash reporting. The environ map snapshot is
-        // owned by crash.init (it is freed by the init thread).
-        const environ_map = try self.environ.createMap(self.alloc);
-        crash.init(self.alloc, environ_map) catch |err| {
-            std.log.warn(
-                "sentry init failed, no crash capture available err={}",
-                .{err},
-            );
-        };
-    }
-
-    // const sentrylib = @import("sentry");
-    // if (sentrylib.captureEvent(sentrylib.Value.initMessageEvent(
-    //     .info,
-    //     null,
-    //     "hello, world",
-    // ))) |uuid| {
-    //     std.log.warn("uuid={s}", .{uuid.string()});
-    // } else std.log.warn("failed to capture event", .{});
-
     // We need to make sure the process locale is set properly. Locale
     // affects a lot of behaviors in a shell.
     //
@@ -229,9 +207,6 @@ pub fn deinit() void {
     const self = &state.?;
 
     self.resources_dir.deinit(self.alloc);
-
-    // Flush our crash logs
-    crash.deinit();
 
     // Release our tmp_dir_path if needed
     if (self.tmp_dir_path) |td| freeTmpDir(self.alloc, td);

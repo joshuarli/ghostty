@@ -55,7 +55,7 @@ jobs:
           lock: .github/tools.lock.json
 
       - name: Build GhosttyKit
-        run: zig build -Doptimize=ReleaseFast -Dtarget=aarch64-macos.27.0 -Dxcframework-target=native -Demit-macos-app=false -Dsentry=false
+        run: zig build -Doptimize=ReleaseFast -Dtarget=aarch64-macos.27.0 -Dxcframework-target=native -Demit-macos-app=false
 
       - name: Build app
         working-directory: macos

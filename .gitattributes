@@ -41,7 +41,6 @@ Makefile text eol=lf
 #--------------------------------------------------------------------
 vendor/** linguist-vendored
 website/** linguist-documentation
-pkg/breakpad/vendor/** linguist-vendored
 pkg/glfw/wayland-headers/** linguist-vendored
 pkg/simdutf/vendor/** linguist-vendored
 src/font/nerd_font_attributes.zig linguist-generated=true
