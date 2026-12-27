@@ -600,11 +600,7 @@ language: ?[:0]const u8 = null,
 ///   - macOS: titlebar tabs style is not updated when switching themes.
 ///
 /// Personal fork default: Black Phosphor for both modes.
-theme: ?Theme = switch (build_config.app_runtime) {
-    // The engine embeds this theme, so it must not look for the file.
-    .host => null,
-    else => .{ .light = "Black Phosphor", .dark = "Black Phosphor" },
-},
+theme: ?Theme = .{ .light = "Black Phosphor", .dark = "Black Phosphor" },
 
 /// Background color for the window.
 /// Specified as either hex (`#RRGGBB` or `RRGGBB`) or a named X11 color.
@@ -3313,7 +3309,7 @@ keybind: Keybinds = .{},
 /// and a pulse over highlighted text. The software renderer has its own version
 /// of it. GPU renderers run it as a shader, unless `custom-shader` names others.
 /// The pulse follows `custom-shader-animation`.
-@"crt-effect": bool = build_config.app_runtime == .host,
+@"crt-effect": bool = false,
 
 /// Bell features to enable if bell support is available in your runtime. Not
 /// all features are available on all runtimes. The format of this is a list of
@@ -4893,8 +4889,9 @@ pub fn finalize(self: *Config) !void {
     const alloc = self._arena.?.allocator();
 
     // We always load the theme first because it may set other fields
-    // in our config.
-    if (self.theme) |*theme| {
+    // in our config. The engine embeds its theme, so it must not look for
+    // the file.
+    if (build_config.app_runtime != .host) if (self.theme) |*theme| {
         try theme.finalize(alloc);
         const different = !std.mem.eql(u8, theme.light, theme.dark);
 
@@ -4912,7 +4909,7 @@ pub fn finalize(self: *Config) !void {
             // Mark that we use a conditional theme
             self._conditional_set.insert(.theme);
         }
-    }
+    };
 
     // Used for a variety of defaults. See the function docs as well the
     // specific variable use sites for more details.
@@ -10874,15 +10871,10 @@ test "personal defaults" {
     const alloc = testing.allocator;
     var cfg = try Config.default(alloc);
     defer cfg.deinit();
-    if (comptime build_config.app_runtime == .host) {
-        try testing.expect(cfg.theme == null);
-        try testing.expect(cfg.@"crt-effect");
-    } else {
-        try testing.expect(!cfg.@"crt-effect");
-        const theme = cfg.theme orelse return error.TestUnexpectedResult;
-        try testing.expectEqualStrings("Black Phosphor", theme.light);
-        try testing.expectEqualStrings("Black Phosphor", theme.dark);
-    }
+    try testing.expect(!cfg.@"crt-effect");
+    const theme = cfg.theme orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("Black Phosphor", theme.light);
+    try testing.expectEqualStrings("Black Phosphor", theme.dark);
     if (comptime builtin.target.os.tag == .macos) {
         try testing.expectEqual(@as(f32, 16), cfg.@"font-size");
         try testing.expectEqualStrings(
