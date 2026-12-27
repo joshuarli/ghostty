@@ -911,6 +911,12 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 shadertoy.loadFromFiles(
                     arena_alloc,
                     self.config.custom_shaders,
+                    if (self.config.crt_effect)
+                        .embedded
+                    else if (apprt.runtime == apprt.host)
+                        .none
+                    else
+                        .user_file,
                     GraphicsAPI.custom_shader_target,
                 ) catch |err| err: {
                     log.warn("error loading custom shaders err={}", .{err});
@@ -2353,7 +2359,8 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     config.bg_image != null;
 
             const old_blending = self.config.blending;
-            const custom_shaders_changed = !self.config.custom_shaders.equal(config.custom_shaders);
+            const custom_shaders_changed = !self.config.custom_shaders.equal(config.custom_shaders) or
+                self.config.crt_effect != config.crt_effect;
             const fg_transition_changed = self.config.foreground_color_transition_ms !=
                 config.foreground_color_transition_ms;
 

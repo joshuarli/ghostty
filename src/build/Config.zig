@@ -246,7 +246,7 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
         RendererBackend,
         "renderer",
         "The renderer backend to use. Not all values supported on all platforms.",
-    ) orelse if (config.app_runtime == .host)
+    ) orelse if (config.app_runtime == .host and target.result.os.tag == .linux)
         .software
     else
         RendererBackend.default(target.result, wasm_target);
@@ -254,11 +254,11 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     config.inspector = b.option(
         bool,
         "inspector",
-        "Build the desktop terminal inspector. Disabled by default for the software renderer.",
-    ) orelse (config.renderer != .software);
+        "Build the desktop terminal inspector. Disabled by default for the software renderer and the host runtime.",
+    ) orelse (config.renderer != .software and config.app_runtime != .host);
 
-    if (config.app_runtime == .host and config.renderer != .software) {
-        @panic("-Dapp-runtime=host requires -Drenderer=software");
+    if (config.app_runtime == .host and config.renderer != .software and config.renderer != .metal) {
+        @panic("-Dapp-runtime=host requires -Drenderer=software or metal");
     }
     if (config.renderer == .software) {
         if (config.app_runtime != .wayland and config.app_runtime != .host) {

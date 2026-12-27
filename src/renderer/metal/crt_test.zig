@@ -14,17 +14,6 @@ const RenderPass = @import("RenderPass.zig");
 const Sampler = @import("Sampler.zig");
 const Texture = @import("Texture.zig");
 
-fn shaderSource(alloc: std.mem.Allocator) ![:0]const u8 {
-    var glsl: std.Io.Writer.Allocating = .init(alloc);
-    try shadertoy.glslFromShader(&glsl.writer, @embedFile("../shaders/black-phosphor-pulse.glsl"));
-    try glsl.writer.writeByte(0);
-    var spirv: std.Io.Writer.Allocating = .init(alloc);
-    try shadertoy.spirvFromGlsl(&spirv.writer, null, glsl.written()[0 .. glsl.written().len - 1 :0]);
-    var words: std.array_list.Aligned(u8, .of(u32)) = .empty;
-    try words.appendSlice(alloc, spirv.written());
-    return shadertoy.mslFromSpv(alloc, words.items);
-}
-
 fn renderShader(
     alloc: std.mem.Allocator,
     device: *const Device,
@@ -70,7 +59,12 @@ fn renderShader(
 
     const library = try shaders.initLibrary(device.device);
     defer library.release();
-    const pipeline = try shaders.initPostPipeline(device.device, library, try shaderSource(alloc), format);
+    const sources = try shadertoy.loadFromFiles(alloc, .{}, .embedded, .msl);
+    defer {
+        for (sources) |msl| alloc.free(msl);
+        alloc.free(sources);
+    }
+    const pipeline = try shaders.initPostPipeline(device.device, library, sources[0], format);
     defer pipeline.deinit();
 
     const queue = device.device.msgSend(objc.Object, objc.sel("newCommandQueue"), .{});
@@ -92,6 +86,7 @@ fn renderShader(
     commands.msgSend(void, objc.sel("waitUntilCompleted"), .{});
 
     const pixels = try alloc.alloc(u32, width * height);
+    errdefer alloc.free(pixels);
     output.texture.msgSend(void, objc.sel("getBytes:bytesPerRow:fromRegion:mipmapLevel:"), .{
         @as(*anyopaque, @ptrCast(pixels.ptr)),
         @as(c_ulong, width * 4),
@@ -105,17 +100,18 @@ fn renderShader(
 }
 
 test "software CRT matches the shader" {
-    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena.deinit();
-    const alloc = arena.allocator();
-
-    const device = Device.init(alloc, .{}) catch return error.SkipZigTest;
+    const alloc = testing.allocator;
+    const device = Device.init(alloc, .{}) catch |err| switch (err) {
+        error.NoMetalDevice => return error.SkipZigTest,
+        else => return err,
+    };
     defer device.deinit(alloc);
     if (device.default_storage_mode != .shared) return error.SkipZigTest;
 
     for (crt.test_sizes) |size| for ([_]bool{ false, true }) |linear| {
         const width, const height = size;
         const scene = try crt.testScene(alloc, width, height);
+        defer alloc.free(scene);
         for ([_]f32{ 0, 1.3, 2.9 }) |time_s| {
             const params: crt.Params = .{
                 .linear = linear,
@@ -123,6 +119,7 @@ test "software CRT matches the shader" {
                 .selection = crt.test_selection,
             };
             const expected = try renderShader(alloc, device, scene, width, height, params, time_s);
+            defer alloc.free(expected);
             var effect: crt.Crt = .init(alloc);
             defer effect.deinit();
             _ = try effect.update(scene, width, height, .full, params, time_s);

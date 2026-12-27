@@ -1,4 +1,5 @@
 const std = @import("std");
+const build_config = @import("../../build_config.zig");
 const apprt = @import("../../apprt.zig");
 const CoreSurface = @import("../../Surface.zig");
 const App = @import("App.zig");
@@ -14,6 +15,8 @@ core_surface: CoreSurface,
 title: ?[:0]const u8,
 size: apprt.SurfaceSize,
 content_scale: apprt.ContentScale,
+/// The host collects finished frames instead of showing the renderer's layer.
+export_frames: bool,
 cursor_pos: apprt.CursorPos,
 close_requested: bool,
 
@@ -28,6 +31,7 @@ pub fn init(
     app: *App,
     size: apprt.SurfaceSize,
     content_scale: apprt.ContentScale,
+    export_frames: bool,
 ) !void {
     self.* = .{
         .app = app,
@@ -35,6 +39,7 @@ pub fn init(
         .title = null,
         .size = size,
         .content_scale = content_scale,
+        .export_frames = export_frames,
         .cursor_pos = .{ .x = -1, .y = -1 },
         .close_requested = false,
         .copied = null,
@@ -145,6 +150,7 @@ pub fn renderDeviceOptions(_: *Surface) !renderer.Device.Options {
     return .{};
 }
 
+/// The text on screen. The caller owns the result.
 pub fn visibleText(self: *Surface, alloc: std.mem.Allocator) !?[:0]const u8 {
     const core_surface = &self.core_surface;
     core_surface.renderer_state.mutex.lockUncancelable(global.io());
@@ -167,6 +173,9 @@ pub fn resize(
     size: apprt.SurfaceSize,
     content_scale: apprt.ContentScale,
 ) !void {
+    if (comptime build_config.renderer == .metal) {
+        if (self.export_frames) self.core_surface.renderer.api.setLayerSize(size, content_scale);
+    }
     if (!std.meta.eql(self.content_scale, content_scale)) {
         self.content_scale = content_scale;
         try self.core_surface.contentScaleCallback(content_scale);

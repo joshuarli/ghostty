@@ -46,30 +46,44 @@ pub const Uniforms = extern struct {
 /// The target to load shaders for.
 pub const Target = enum { glsl, msl };
 
+/// What to run when the configuration names no shader.
+pub const Default = enum {
+    none,
+    /// The Black Phosphor effect compiled into the program.
+    embedded,
+    /// The Black Phosphor effect in the user config dir, if it is there.
+    user_file,
+};
+
 /// Load a set of shaders from files and convert them to the target
 /// format. The shader order is preserved.
 pub fn loadFromFiles(
     alloc_gpa: Allocator,
     paths: configpkg.RepeatablePath,
+    default: Default,
     target: Target,
 ) ![]const [:0]const u8 {
     var list: std.ArrayList([:0]const u8) = .empty;
     defer list.deinit(alloc_gpa);
     errdefer for (list.items) |shader| alloc_gpa.free(shader);
 
-    // Personal fork default: with no configured shader, use the Black
-    // Phosphor pulse shader from the user config dir when present.
-    // An explicit custom-shader always wins; a missing file loads
-    // nothing, same as an unset option.
+    // An explicit custom-shader always wins over the personal default.
     var items: []const configpkg.Path = paths.value.items;
     var default_item: [1]configpkg.Path = undefined;
     var default_buf: [std.Io.Dir.max_path_bytes + 1]u8 = undefined;
-    if (items.len == 0) {
-        if (defaultShaderPath(&default_buf)) |path| {
+    if (items.len == 0) switch (default) {
+        .none => {},
+        .embedded => try list.append(alloc_gpa, try fromSource(
+            alloc_gpa,
+            "black-phosphor-pulse.glsl",
+            @embedFile("shaders/black-phosphor-pulse.glsl"),
+            target,
+        )),
+        .user_file => if (defaultShaderPath(&default_buf)) |path| {
             default_item[0] = .{ .optional = path };
             items = &default_item;
-        }
-    }
+        },
+    };
 
     for (items) |item| {
         const path, const optional = switch (item) {
@@ -120,10 +134,6 @@ pub fn loadFromFile(
     path: []const u8,
     target: Target,
 ) ![:0]const u8 {
-    var arena = ArenaAllocator.init(alloc_gpa);
-    defer arena.deinit();
-    const alloc = arena.allocator();
-
     // Read it all into memory -- we don't expect shaders to be large.
     const src = src: {
         // Load the shader file
@@ -132,10 +142,24 @@ pub fn loadFromFile(
         defer file.close(global.io());
         break :src try compat_file.readToEndAlloc(
             file,
-            alloc,
+            alloc_gpa,
             4 * 1024 * 1024, // 4MB
         );
     };
+    defer alloc_gpa.free(src);
+    return fromSource(alloc_gpa, path, src, target);
+}
+
+/// Convert a shader to the target language. The name is only for messages.
+pub fn fromSource(
+    alloc_gpa: Allocator,
+    name: []const u8,
+    src: []const u8,
+    target: Target,
+) ![:0]const u8 {
+    var arena = ArenaAllocator.init(alloc_gpa);
+    defer arena.deinit();
+    const alloc = arena.allocator();
 
     // Convert to full GLSL
     const glsl: [:0]const u8 = glsl: {
@@ -152,8 +176,8 @@ pub fn loadFromFile(
         defer errlog.deinit();
         spirvFromGlsl(&stream.writer, &errlog, glsl) catch |err| {
             if (errlog.info.len > 0 or errlog.debug.len > 0) {
-                log.warn("spirv error path={s} info={s} debug={s}", .{
-                    path,
+                log.warn("spirv error shader={s} info={s} debug={s}", .{
+                    name,
                     errlog.info,
                     errlog.debug,
                 });

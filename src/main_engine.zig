@@ -18,6 +18,7 @@ const Config = @import("config.zig").Config;
 const cli_args = @import("cli.zig").args;
 const global = @import("global.zig");
 const input = @import("input.zig");
+const build_config = @import("build_config.zig");
 const renderer = @import("renderer.zig");
 const soundpkg = @import("sound.zig");
 const host = apprt.host;
@@ -27,7 +28,7 @@ const log = std.log.scoped(.engine);
 pub const std_options = @import("main_ghostty.zig").std_options;
 
 /// Changes whenever a function signature or struct layout here changes.
-pub const abi_version: u32 = 4;
+pub const abi_version: u32 = 5;
 
 pub const Status = enum(c_int) {
     ok = 0,
@@ -54,6 +55,9 @@ pub const Options = extern struct {
     sound: bool,
     /// Draw the CRT effect. Without it frames hold plain terminal pixels.
     crt_effect: bool,
+    /// Draw into the layer that ghostty_engine_layer returns, and return no
+    /// frames. Only the Metal renderer has one.
+    native_layer: bool,
     wakeup: ?*const fn (?*anyopaque) callconv(.c) void,
     userdata: ?*anyopaque,
 };
@@ -141,6 +145,7 @@ pub const Engine = struct {
             &self.app,
             .{ .width = opts.width, .height = opts.height },
             .{ .x = opts.scale, .y = opts.scale },
+            !opts.native_layer,
         );
         return self;
     }
@@ -176,8 +181,10 @@ fn hostConfig(gpa: std.mem.Allocator, opts: *const Options) !Config {
         "--shell-integration=none",
         // The host decides when to close.
         "--wait-after-command=true",
-        // The host presents frames, so it owns pacing.
-        "--window-vsync=false",
+        // A host that collects frames owns their pacing, and expects the
+        // colors programs asked for rather than their Display P3 values.
+        if (opts.native_layer) "--window-vsync=true" else "--window-vsync=false",
+        if (opts.native_layer) "--window-colorspace=srgb" else "--window-colorspace=display-p3",
         if (opts.crt_effect) "--crt-effect=true" else "--crt-effect=false",
         "-e",
     });
@@ -220,6 +227,7 @@ export fn ghostty_engine_layout(len: *usize) [*]const u32 {
 export fn ghostty_engine_new(opts: *const Options, out: *?*Engine) Status {
     out.* = null;
     if (opts.abi_version != abi_version or
+        (opts.native_layer and build_config.renderer != .metal) or
         opts.width == 0 or opts.height == 0 or opts.argc == 0 or
         !(std.math.isFinite(opts.scale) and opts.scale > 0)) return .invalid_argument;
     if (live.swap(true, .acq_rel)) return .already_exists;
@@ -258,6 +266,22 @@ export fn ghostty_engine_tick(engine: *Engine) Status {
         return .failed;
     };
     return .ok;
+}
+
+/// The CALayer the engine draws into, for the host to put into a view. Null
+/// without native_layer. The engine keeps a reference until it is freed.
+export fn ghostty_engine_layer(engine: *Engine) ?*anyopaque {
+    if (comptime build_config.renderer != .metal) return null;
+    if (engine.surface.export_frames) return null;
+    return engine.surface.core_surface.renderer.api.layer.layer.value;
+}
+
+/// Follow the refresh rate of the display with this CGDirectDisplayID.
+export fn ghostty_engine_display(engine: *Engine, display: u32) void {
+    if (comptime build_config.renderer != .metal) return;
+    const thread = &engine.surface.core_surface.renderer_thread;
+    _ = thread.mailbox.push(global.io(), .{ .macos_display_id = display }, .{ .forever = {} });
+    thread.wakeup.notify() catch |err| log.warn("display change not delivered err={}", .{err});
 }
 
 /// Take the newest completed frame. Returns false, leaving the previous frame

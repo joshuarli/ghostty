@@ -44,7 +44,18 @@ test {
     _ = @import("software/crt.zig");
 }
 
+/// Finished frames in memory. Only the host runtime can ask for them.
+pub const ExportedFrame = if (apprt.runtime == apprt.host)
+    @import("software/exported_frame.zig").ExportedFrame
+else
+    void;
+
 layer: IOSurfaceLayer,
+
+/// Hand finished frames to the host as pixels instead of showing them in the
+/// layer.
+export_frames: bool,
+exported: u64 = 0,
 
 /// The shared render device.
 device: *const Device,
@@ -75,21 +86,14 @@ pub fn init(
     const queue = mtl_device.msgSend(objc.Object, objc.sel("newCommandQueue"), .{});
     errdefer queue.release();
 
-    const ViewInfo = struct {
-        view: objc.Object,
-        scaleFactor: f64,
-    };
-
-    // Get the metadata about our underlying view that we'll be rendering to.
-    const info: ViewInfo = switch (apprt.runtime) {
-        apprt.embedded => .{
-            .scaleFactor = @floatCast(opts.rt_surface.content_scale.x),
-            .view = switch (opts.rt_surface.platform) {
-                .macos => |v| v.nsview,
-                .ios => |v| v.uiview,
-            },
+    // The view that we'll be rendering to. The host runtime has none: its host
+    // puts our layer into a view.
+    const maybe_view: ?objc.Object = switch (apprt.runtime) {
+        apprt.embedded => switch (opts.rt_surface.platform) {
+            .macos => |v| v.nsview,
+            .ios => |v| v.uiview,
         },
-
+        apprt.host => null,
         else => @compileError("unsupported apprt for metal"),
     };
 
@@ -107,38 +111,46 @@ pub fn init(
     //
     // On iOS, views are always layer-backed, and `layer`
     // is readonly, so instead we add it as a sublayer.
-    switch (comptime builtin.target.os.tag) {
-        .macos => {
-            info.view.setProperty("layer", layer.layer.value);
-            info.view.setProperty("wantsLayer", true);
-        },
+    if (maybe_view) |view| {
+        switch (comptime builtin.target.os.tag) {
+            .macos => {
+                view.setProperty("layer", layer.layer.value);
+                view.setProperty("wantsLayer", true);
+            },
 
-        .ios => {
-            const view_layer = objc.Object.fromId(info.view.getProperty(?*anyopaque, "layer"));
-            view_layer.msgSend(void, objc.sel("addSublayer:"), .{layer.layer.value});
-        },
+            .ios => {
+                const view_layer = objc.Object.fromId(view.getProperty(?*anyopaque, "layer"));
+                view_layer.msgSend(void, objc.sel("addSublayer:"), .{layer.layer.value});
+            },
 
-        else => @compileError("unsupported target for Metal"),
+            else => @compileError("unsupported target for Metal"),
+        }
+
+        // Ensure that if our layer is oversized it
+        // does not overflow the bounds of the view.
+        view.setProperty("clipsToBounds", true);
     }
-
-    // Ensure that if our layer is oversized it
-    // does not overflow the bounds of the view.
-    info.view.setProperty("clipsToBounds", true);
 
     // Ensure that our layer has a content scale set to
     // match the scale factor of the window. This avoids
     // magnification issues leading to blurry rendering.
-    layer.layer.setProperty("contentsScale", info.scaleFactor);
+    layer.layer.setProperty("contentsScale", @as(f64, @floatCast(opts.rt_surface.content_scale.x)));
 
     // This makes it so that our display callback will actually be called.
     layer.layer.setProperty("needsDisplayOnBoundsChange", true);
 
-    return .{
+    var result: Metal = .{
         .layer = layer,
+        .export_frames = apprt.runtime == apprt.host and opts.rt_surface.export_frames,
         .device = device,
         .queue = queue,
         .blending = opts.config.blending,
     };
+    if (apprt.runtime == apprt.host) result.setLayerSize(
+        opts.rt_surface.size,
+        opts.rt_surface.content_scale,
+    );
+    return result;
 }
 
 pub fn deinit(self: *Metal) void {
@@ -148,6 +160,20 @@ pub fn deinit(self: *Metal) void {
     // by the render device, not by us.
 
     self.layer.release();
+}
+
+/// Size the layer while no view does, which is always the case for exported
+/// frames and otherwise only until the host puts the layer into a view.
+pub fn setLayerSize(self: *Metal, size: apprt.SurfaceSize, scale: apprt.ContentScale) void {
+    const factor: f64 = @floatCast(scale.x);
+    self.layer.layer.setProperty("contentsScale", factor);
+    self.layer.layer.setProperty("bounds", graphics.Rect{
+        .origin = .{ .x = 0, .y = 0 },
+        .size = .{
+            .width = @as(f64, @floatFromInt(size.width)) / factor,
+            .height = @as(f64, @floatFromInt(size.height)) / factor,
+        },
+    });
 }
 
 pub fn loopEnter(self: *Metal) void {
@@ -238,8 +264,43 @@ pub fn initTarget(self: *const Metal, width: usize, height: usize) !Target {
     });
 }
 
+/// Copy the target's pixels for the host.
+fn exportFrame(self: *Metal, target: Target) !void {
+    const renderer: *Renderer = @alignCast(@fieldParentPtr("api", self));
+    const alloc = renderer.alloc;
+    const pixels = try alloc.alloc(u8, target.width * target.height * 4);
+    errdefer alloc.free(pixels);
+
+    target.surface.lock();
+    defer target.surface.unlock();
+    const base = target.surface.getBaseAddress() orelse return error.MetalFailed;
+    const stride = target.surface.getBytesPerRow();
+    for (0..target.height) |y| {
+        const from = base[y * stride ..][0 .. target.width * 4];
+        const to = pixels[y * target.width * 4 ..][0 .. target.width * 4];
+        for (0..target.width) |x| {
+            const bgra = from[x * 4 ..][0..4];
+            to[x * 4 ..][0..4].* = .{ bgra[2], bgra[1], bgra[0], bgra[3] };
+        }
+    }
+
+    self.exported += 1;
+    renderer.pushFrame(.{ .memory = .{
+        .width = @intCast(target.width),
+        .height = @intCast(target.height),
+        .pixels = pixels,
+        .alloc = alloc,
+        .revision = self.exported,
+        .damage = null,
+    } });
+    _ = renderer.surface_mailbox.push(.redraw, .{ .forever = {} });
+}
+
 /// Present the provided target.
 pub inline fn present(self: *Metal, target: Target, sync: bool) !void {
+    if (comptime ExportedFrame != void) {
+        if (self.export_frames) return self.exportFrame(target);
+    }
     if (sync) {
         self.layer.setSurfaceSync(target.surface);
     } else {

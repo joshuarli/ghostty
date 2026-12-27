@@ -3310,9 +3310,9 @@ keybind: Keybinds = .{},
 @"custom-shader-animation": CustomShaderAnimation = .true,
 
 /// Draw the Black Phosphor CRT effect: curved glass, scanlines, phosphor glow
-/// and a pulse over highlighted text. Only the software renderer reads this;
-/// GPU renderers load the same effect as a custom shader. The pulse follows
-/// `custom-shader-animation`.
+/// and a pulse over highlighted text. The software renderer has its own version
+/// of it. GPU renderers run it as a shader, unless `custom-shader` names others.
+/// The pulse follows `custom-shader-animation`.
 @"crt-effect": bool = build_config.app_runtime == .host,
 
 /// Bell features to enable if bell support is available in your runtime. Not
