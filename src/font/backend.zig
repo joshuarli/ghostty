@@ -4,12 +4,6 @@ pub const Backend = enum {
     /// FreeType for font rendering with no font discovery enabled.
     freetype,
 
-    /// FreeType for font rendering with a built-in Windows font directory
-    /// scanner (C:\Windows\Fonts + %LOCALAPPDATA%\Microsoft\Windows\Fonts).
-    /// Used when DirectWrite is not available; matches by family_name and
-    /// SFNT name table without any external index.
-    freetype_windows,
-
     /// Fontconfig for font discovery and FreeType for font rendering.
     fontconfig_freetype,
 
@@ -32,14 +26,6 @@ pub const Backend = enum {
     /// meant to be called at comptime by the build.zig script. To get the
     /// backend look at build_options.
     pub fn default(target: std.Target) Backend {
-        if (target.os.tag == .windows) {
-            // Avoid fontconfig on Windows because its libxml2 dependency
-            // may not unpack due to symlinks. Use the FreeType-based
-            // Windows font-directory scanner for discovery. A future
-            // DirectWrite backend can replace this if needed.
-            return .freetype_windows;
-        }
-
         // macOS also supports "coretext_freetype" but there is no scenario
         // that is the default. It is only used by people who want to
         // self-compile Ghostty and prefer the freetype aesthetic.
@@ -52,7 +38,6 @@ pub const Backend = enum {
     pub fn hasFreetype(self: Backend) bool {
         return switch (self) {
             .freetype,
-            .freetype_windows,
             .fontconfig_freetype,
             .rust_fontconfig_freetype,
             .coretext_freetype,
@@ -74,7 +59,6 @@ pub const Backend = enum {
             => true,
 
             .freetype,
-            .freetype_windows,
             .fontconfig_freetype,
             .rust_fontconfig_freetype,
             => false,
@@ -86,7 +70,6 @@ pub const Backend = enum {
             .fontconfig_freetype => true,
 
             .freetype,
-            .freetype_windows,
             .rust_fontconfig_freetype,
             .coretext,
             .coretext_freetype,
@@ -103,7 +86,6 @@ pub const Backend = enum {
     pub fn hasHarfbuzz(self: Backend) bool {
         return switch (self) {
             .freetype,
-            .freetype_windows,
             .fontconfig_freetype,
             .rust_fontconfig_freetype,
             .coretext_freetype,

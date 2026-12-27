@@ -8,7 +8,6 @@ const coretext = @import("face/coretext.zig");
 /// Face implementation for the compile options.
 pub const Face = switch (options.backend) {
     .freetype,
-    .freetype_windows,
     .fontconfig_freetype,
     .rust_fontconfig_freetype,
     .coretext_freetype,

@@ -29,10 +29,6 @@ rfc: if (options.backend == .rust_fontconfig_freetype) ?RustFontconfig else void
 ct: if (font.Discover == font.discovery.CoreText) ?CoreText else void =
     if (font.Discover == font.discovery.CoreText) null else {},
 
-/// Windows (FreeType directory scan)
-win: if (options.backend == .freetype_windows) ?Windows else void =
-    if (options.backend == .freetype_windows) null else {},
-
 /// Fontconfig specific data. This is only present if building with fontconfig.
 pub const Fontconfig = struct {
     /// The pattern for this font. This must be the "render prepared" pattern.
@@ -83,42 +79,6 @@ pub const RustFontconfig = struct {
     }
 };
 
-/// Windows specific data. Only present with the freetype_windows backend.
-///
-/// Unlike Fontconfig/CoreText which carry lightweight descriptor handles,
-/// the Windows backend has no external descriptor service — the "deferred"
-/// metadata is the FreeType face itself. We keep a pre-loaded face (loaded
-/// at discovery time) to answer `hasCodepoint` cheaply without re-opening
-/// the file on every query, and remember the path so `load()` can open a
-/// fresh face at the caller's requested size/options.
-pub const Windows = struct {
-    /// Path to the font file. Owned here.
-    path: [:0]const u8,
-
-    /// Face index within the file (for .ttc collections).
-    face_index: i32,
-
-    /// Variations to apply on load.
-    variations: []const font.face.Variation,
-
-    /// Pre-loaded face used for cheap metadata queries (glyphIndex,
-    /// hasColor). The size it was opened at is irrelevant for these
-    /// queries since the CMap is size-independent. Deinit'd with us.
-    peek: Face,
-
-    /// Whether the face presents as emoji (has color glyphs) or text.
-    presentation: Presentation,
-
-    /// Allocator that owns `path`.
-    alloc: Allocator,
-
-    pub fn deinit(self: *Windows) void {
-        self.peek.deinit();
-        self.alloc.free(self.path);
-        self.* = undefined;
-    }
-};
-
 /// CoreText specific data. This is only present when building with CoreText.
 pub const CoreText = struct {
     /// The initialized font
@@ -139,7 +99,6 @@ pub fn deinit(self: *DeferredFace) void {
     switch (options.backend) {
         .fontconfig_freetype => if (self.fc) |*fc| fc.deinit(),
         .freetype => {},
-        .freetype_windows => if (self.win) |*w| w.deinit(),
         .rust_fontconfig_freetype => if (self.rfc) |*r| r.deinit(),
         .coretext,
         .coretext_freetype,
@@ -155,7 +114,6 @@ pub fn familyName(self: DeferredFace, buf: []u8) ![]const u8 {
     switch (options.backend) {
         .freetype => {},
 
-        .freetype_windows => if (self.win) |w| return try w.peek.name(buf),
 
         .rust_fontconfig_freetype => if (self.rfc) |r| return r.family,
 
@@ -186,7 +144,6 @@ pub fn name(self: DeferredFace, buf: []u8) ![]const u8 {
     switch (options.backend) {
         .freetype => {},
 
-        .freetype_windows => if (self.win) |w| return try w.peek.name(buf),
 
         .rust_fontconfig_freetype => if (self.rfc) |r| return r.full_name,
 
@@ -223,7 +180,6 @@ pub fn load(
 ) !Face {
     return switch (options.backend) {
         .fontconfig_freetype => try self.loadFontconfig(lib, opts),
-        .freetype_windows => try self.loadWindows(lib, opts),
         .rust_fontconfig_freetype => try self.loadRustFontconfig(lib, opts),
         .coretext, .coretext_harfbuzz, .coretext_noshape => try self.loadCoreText(lib, opts),
         .coretext_freetype => try self.loadCoreTextFreetype(lib, opts),
@@ -261,19 +217,6 @@ fn loadRustFontconfig(
     var face = try Face.initFile(lib, r.path, r.face_index, opts);
     errdefer face.deinit();
     try face.setVariations(r.variations, opts);
-    return face;
-}
-
-fn loadWindows(
-    self: *DeferredFace,
-    lib: Library,
-    opts: font.face.Options,
-) !Face {
-    const w = self.win.?;
-
-    var face = try Face.initFile(lib, w.path, w.face_index, opts);
-    errdefer face.deinit();
-    try face.setVariations(w.variations, opts);
     return face;
 }
 
@@ -374,14 +317,6 @@ pub fn hasCodepoint(self: DeferredFace, cp: u32, p: ?Presentation) bool {
             if (self.rfc) |r| {
                 if (p) |desired| if (r.presentation != desired) return false;
                 return r.peek.glyphIndex(cp) != null;
-            }
-        },
-
-        .freetype_windows => {
-            // Use the pre-loaded peek face for a cheap CMap lookup.
-            if (self.win) |w| {
-                if (p) |desired| if (w.presentation != desired) return false;
-                return w.peek.glyphIndex(cp) != null;
             }
         },
 
