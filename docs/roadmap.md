@@ -4,9 +4,11 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
-- State: active; DB is the subtractive lane of the dual terminal campaign with [XTTY](https://github.com/laputa-systems/xtty/blob/main/docs/roadmap.md), the additive Rust + Zig lane. No DB implementation slice accepted yet. Laputa M2 evidence remains historical.
+- State: active; DB is the subtractive lane of the dual terminal campaign with [XTTY](https://github.com/laputa-systems/xtty/blob/main/docs/roadmap.md), the additive Rust + Zig lane. The first accepted slice is the engine XTTY links: `-Dapp-runtime=host` builds `libghostty-engine.a` from `src/main_engine.zig`, the full surface (PTY, terminal, input encoding, fonts, software renderer) behind a versioned C ABI. No subtractive slice is accepted yet. Laputa M2 evidence remains historical.
 - Base: rebased 2026-12-26 onto upstream `277bf810a` (56 commits). Oracle is tag `oracle/2026-12-26` (`c09e690df98da96f7e0f154df9a0be97caf8afb2`). Pre-rebase history is branch `backup/pre-upstream-2026-12-26`.
 - Verified at the oracle: macOS `zig build test -Demit-macos-app=false`, 4565 passed, 32 skipped, xcodebuild unit tests included (pre-rebase tree: 4538 passed, 32 skipped); native aarch64 Alpine software profile, 112 Wayland and 153 renderer tests passed.
+- Failed at the oracle: the static aarch64 software build on native Alpine. The link needs `__aarch64_swp4_sync`, an outline atomic that Alpine's `libffi.a` expects from libgcc and Zig's compiler-rt lacks. Removing libwayland-client removes libffi, so DB1 owns the fix.
+- Engine gaps: Linux build unrun; clipboard refused; no mouse, composition or paste entry points; `TERM` is `xterm-256color` because the host runtime has no resources directory; no child exit code because macOS reports 0; `src/sound/control.c` still compiled in.
 - Unverified at the oracle: `host/wayland-vm/vm.sh test`, x86_64 Linux, the GTK and OpenGL profiles, real hardware. M2 at `1dfca6c9f` is the last VM acceptance.
 - Parked branches: none recorded.
 - Next: wave 1 in **Sequence**. Benchmarks wait for a quiet host: the development Mac ran at load 59-87 during the rebase.
@@ -16,7 +18,7 @@ This is the single plan for this repository: all current and future work, and th
 
 DB5 A–J are owner-approved (2026-12-26). XTTY owns the shared harness and fixture contract.
 
-1. Wave 1, independent: the XTTY differential harness over the existing `libghostty-vt` C ABI; the headless software-renderer build (DB-X); the CRT kernel (DB3); the consumer audit (DB5E, DB5G).
+1. Wave 1, independent (the headless software-renderer engine, DB-X, is done): the XTTY differential harness, one process per engine; the CRT kernel (DB3); the consumer audit (DB5E, DB5G).
 2. Wave 2, after the harness runs in both repositories: platform deletion (DB1), the search and history cut (DB5D), the embedded font (DB4). Each is judged by the harness, so none starts before it exists.
 3. Wave 3, after DB1 settles the build graph and DB-X fixes the ABI: the native macOS frontend (DB2), the compiled profile (DB5F), the CLI cut (DB5G).
 4. DB5I after DB3 parity, then DB6 and DB7.
