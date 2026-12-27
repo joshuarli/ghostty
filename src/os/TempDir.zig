@@ -29,8 +29,7 @@ pub fn init() !TempDir {
 
     const dir = dir: {
         const cwd = std.Io.Dir.cwd();
-        const tmp_dir = try file.allocTmpDir(std.heap.page_allocator, global.environ());
-        defer file.freeTmpDir(std.heap.page_allocator, tmp_dir);
+        const tmp_dir = file.tmpDir(global.environ());
         break :dir try cwd.openDir(global.io(), tmp_dir, .{});
     };
 

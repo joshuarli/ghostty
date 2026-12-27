@@ -25,7 +25,6 @@ const ptypkg = @import("../pty.zig");
 const Pty = ptypkg.Pty;
 const EnvMap = std.process.Environ.Map;
 const PasswdEntry = internal_os.passwd.Entry;
-const windows = internal_os.windows;
 const ProcessInfo = @import("../pty.zig").ProcessInfo;
 const compat_fd = @import("../lib/compat/fd.zig");
 
@@ -126,7 +125,7 @@ pub fn threadEnter(
     // Start our read thread
     const read_thread = try std.Thread.spawn(
         .{},
-        if (builtin.target.os.tag == .windows) ReadThread.threadMainWindows else ReadThread.threadMainPosix,
+        ReadThread.threadMain,
         .{ pty_fds.read, io, pipe[0] },
     );
     read_thread.setName(global.io(), "io-reader") catch {};
@@ -151,19 +150,15 @@ pub fn threadEnter(
         processExit,
     );
 
-    // Start our termios timer. We don't support this on Windows.
-    // Fundamentally, we could support this on Windows so we're just
-    // waiting for someone to implement it.
-    if (comptime builtin.target.os.tag != .windows) {
-        termios_timer.run(
-            td.loop,
-            &td.backend.exec.termios_timer_c,
-            TERMIOS_POLL_MS,
-            termio.Termio.ThreadData,
-            td,
-            termiosTimer,
-        );
-    }
+    // Start our termios timer.
+    termios_timer.run(
+        td.loop,
+        &td.backend.exec.termios_timer_c,
+        TERMIOS_POLL_MS,
+        termio.Termio.ThreadData,
+        td,
+        termiosTimer,
+    );
 }
 
 pub fn threadExit(self: *Exec, td: *termio.Termio.ThreadData) void {
@@ -189,16 +184,6 @@ pub fn threadExit(self: *Exec, td: *termio.Termio.ThreadData) void {
         ),
     }
 
-    if (comptime builtin.target.os.tag == .windows) {
-        // Interrupt the blocking read so the thread can see the quit message
-        if (windows.exp.kernel32.CancelIoEx(exec.read_thread_fd, null) == windows.FALSE) {
-            switch (windows.GetLastError()) {
-                .NOT_FOUND => {},
-                else => |err| log.warn("error interrupting read thread err={}", .{err}),
-            }
-        }
-    }
-
     exec.read_thread.join();
 }
 
@@ -211,9 +196,6 @@ pub fn focusGained(
 
     assert(td.backend == .exec);
     const execdata = &td.backend.exec;
-
-    // Windows has no termios, so there is nothing to poll.
-    if (comptime builtin.target.os.tag == .windows) return;
 
     if (!focused) {
         // Flag the timer to end on the next iteration. This is
@@ -284,14 +266,6 @@ fn termiosTimer(
     r: xev.Timer.RunError!void,
 ) xev.CallbackAction {
     // log.debug("termios timer fired", .{});
-
-    // This should never happen because we guard starting our
-    // timer on windows but we want this assertion to fire if
-    // we ever do start the timer on windows.
-    // TODO: support on windows
-    if (comptime builtin.target.os.tag == .windows) {
-        @panic("termios timer not implemented on Windows");
-    }
 
     _ = r catch |err| switch (err) {
         // This is sent when our timer is canceled. That's fine.
@@ -716,10 +690,7 @@ const Subprocess = struct {
         // Setup our shell integration, if we can.
         const shell_command: configpkg.Command = shell: {
             const default_shell_command: configpkg.Command =
-                cfg.command orelse .{ .shell = switch (builtin.target.os.tag) {
-                    .windows => "cmd.exe",
-                    else => "sh",
-                } };
+                cfg.command orelse .{ .shell = "sh" };
 
             // Always set up shell features (GHOSTTY_SHELL_FEATURES). These are
             // used by both automatic and manual shell integrations.
@@ -807,10 +778,7 @@ const Subprocess = struct {
 
                 // The comptime here is important to ensure the full slice
                 // is put into the binary data and not the stack.
-                break :oom comptime switch (builtin.target.os.tag) {
-                    .windows => &.{"cmd.exe"},
-                    else => &.{"/bin/sh"},
-                };
+                break :oom comptime &.{"/bin/sh"};
             },
 
             // This logs on its own, this is a bad error.
@@ -878,9 +846,7 @@ const Subprocess = struct {
         });
         self.pty = pty;
         errdefer if (!in_child) {
-            if (comptime builtin.target.os.tag != .windows) {
-                _ = posix.system.close(pty.slave);
-            }
+            _ = posix.system.close(pty.slave);
 
             pty.deinit();
             self.pty = null;
@@ -889,12 +855,10 @@ const Subprocess = struct {
         // Cleanup we only run in our parent when we successfully start
         // the process.
         defer if (!in_child and self.process != null) {
-            if (comptime builtin.target.os.tag != .windows) {
-                // Once our subcommand is started we can close the slave
-                // side. This prevents the slave fd from being leaked to
-                // future children.
-                _ = posix.system.close(pty.slave);
-            }
+            // Once our subcommand is started we can close the slave
+            // side. This prevents the slave fd from being leaked to
+            // future children.
+            _ = posix.system.close(pty.slave);
 
             // Successful start we can clear out some memory.
             if (self.env) |*env| {
@@ -923,52 +887,39 @@ const Subprocess = struct {
             .args = self.args,
             .env = if (self.env) |*env| env else null,
             .cwd = cwd,
-            .stdin = if (builtin.target.os.tag == .windows) null else .{
+            .stdin = .{
                 .handle = pty.slave,
                 .flags = .{ .nonblocking = false },
             },
-            .stdout = if (builtin.target.os.tag == .windows) null else .{
+            .stdout = .{
                 .handle = pty.slave,
                 .flags = .{ .nonblocking = false },
             },
-            .stderr = if (builtin.target.os.tag == .windows) null else .{
+            .stderr = .{
                 .handle = pty.slave,
                 .flags = .{ .nonblocking = false },
             },
-            .pseudo_console = if (builtin.target.os.tag == .windows) pty.pseudo_console else {},
-            .os_pre_exec = switch (comptime builtin.target.os.tag) {
-                .windows => null,
-                else => f: {
-                    const f = struct {
-                        fn callback(cmd: *Command) ?u8 {
-                            const sp = cmd.getData(Subprocess) orelse unreachable;
-                            sp.childPreExec() catch |err| log.err(
-                                "error initializing child: {}",
-                                .{err},
-                            );
-                            return null;
-                        }
-                    };
-                    break :f f.callback;
-                },
+            .os_pre_exec = f: {
+                const f = struct {
+                    fn callback(cmd: *Command) ?u8 {
+                        const sp = cmd.getData(Subprocess) orelse unreachable;
+                        sp.childPreExec() catch |err| log.err(
+                            "error initializing child: {}",
+                            .{err},
+                        );
+                        return null;
+                    }
+                };
+                break :f f.callback;
             },
             .data = self,
         };
 
         cmd.start(alloc) catch |err| {
-            // We have to do this because start on Windows can't
-            // ever return ExecFailedInChild
-            const StartError = error{ExecFailedInChild} || @TypeOf(err);
-            switch (@as(StartError, err)) {
-                // If we fail in our child we need to flag it so our
-                // errdefers don't run.
-                error.ExecFailedInChild => {
-                    in_child = true;
-                    return err;
-                },
-
-                else => return err,
-            }
+            // If we fail in our child we need to flag it so our
+            // errdefers don't run.
+            if (err == error.ExecFailedInChild) in_child = true;
+            return err;
         };
         errdefer killCommand(&cmd) catch |err| {
             log.warn("error killing command during cleanup err={}", .{err});
@@ -976,16 +927,9 @@ const Subprocess = struct {
         log.info("started subcommand path={s} pid={?}", .{ self.args[0], cmd.pid });
 
         self.process = .{ .fork_exec = cmd };
-        return switch (builtin.target.os.tag) {
-            .windows => .{
-                .read = pty.out_pipe,
-                .write = pty.in_pipe,
-            },
-
-            else => .{
-                .read = pty.master,
-                .write = pty.master,
-            },
+        return .{
+            .read = pty.master,
+            .write = pty.master,
         };
     }
 
@@ -1047,19 +991,7 @@ const Subprocess = struct {
     /// process. This also waits for the command to exit and will return the
     /// exit code.
     fn killCommand(command: *Command) !void {
-        if (command.pid) |pid| {
-            switch (builtin.target.os.tag) {
-                .windows => {
-                    if (windows.exp.kernel32.TerminateProcess(pid, 0) == windows.FALSE) {
-                        return windows.unexpectedError(windows.GetLastError());
-                    }
-
-                    _ = try command.wait(false);
-                },
-
-                else => try killPid(pid),
-            }
-        }
+        if (command.pid) |pid| try killPid(pid);
     }
 
     fn killPid(pid: c.pid_t) !void {
@@ -1156,7 +1088,7 @@ const Subprocess = struct {
 ///   io-reader:  hand each filled buffer to processOutput (terminal
 ///               lock, VT parse, state update, render scheduling).
 ///
-/// This used to be a single serial loop (and still is on Windows):
+/// This used to be a single serial loop:
 ///
 ///   while (true) { blocking_read(); exit_if_eof(); process(); }
 ///
@@ -1291,7 +1223,7 @@ pub const ReadThread = struct {
         bufs: [buffer_count][buffer_capacity]u8 = undefined,
     };
 
-    fn threadMainPosix(fd: posix.fd_t, io: *termio.Termio, quit: posix.fd_t) void {
+    fn threadMain(fd: posix.fd_t, io: *termio.Termio, quit: posix.fd_t) void {
         // Always close our end of the pipe when we exit.
         defer _ = posix.system.close(quit);
 
@@ -1656,48 +1588,6 @@ pub const ReadThread = struct {
         return true;
     }
 
-    fn threadMainWindows(fd: posix.fd_t, io: *termio.Termio, quit: posix.fd_t) void {
-        // Always close our end of the pipe when we exit.
-        defer _ = posix.system.close(quit);
-
-        var buf: [1024]u8 = undefined;
-        while (true) {
-            while (true) {
-                var n: windows.DWORD = 0;
-                if (windows.exp.kernel32.ReadFile(fd, &buf, buf.len, &n, null) == windows.FALSE) {
-                    const err = windows.GetLastError();
-                    switch (err) {
-                        // Check for a quit signal
-                        .OPERATION_ABORTED => break,
-
-                        else => {
-                            log.err("io reader error err={}", .{err});
-                            unreachable;
-                        },
-                    }
-                }
-
-                @call(.always_inline, termio.Termio.processOutput, .{ io, buf[0..n] });
-
-                // See threadMainPosix: hand the renderer state mutex
-                // off if the renderer is waiting, since this loop
-                // would otherwise starve it under heavy output.
-                io.renderer_state.yieldToDemand(global.io());
-            }
-
-            var quit_bytes: windows.DWORD = 0;
-            if (windows.exp.kernel32.PeekNamedPipe(quit, null, 0, null, &quit_bytes, null) == windows.FALSE) {
-                const err = windows.GetLastError();
-                log.err("quit pipe reader error err={}", .{err});
-                unreachable;
-            }
-
-            if (quit_bytes > 0) {
-                log.info("read thread got quit signal", .{});
-                return;
-            }
-        }
-    }
 };
 
 /// Builds the argv array for the process we should exec for the
@@ -1848,49 +1738,13 @@ fn execCommand(
             var args: std.ArrayList([:0]const u8) = try .initCapacity(alloc, 4);
             defer args.deinit(alloc);
 
-            if (comptime builtin.target.os.tag == .windows) {
-                // On Windows we run the shell value directly rather than
-                // wrapping in `cmd.exe /C <shell>`. An intermediate cmd
-                // process is wasteful for the common case (`wsl ~`,
-                // `pwsh -NoLogo`, etc.) and has visible side effects
-                // (extra process in the tree, per-process cmd AutoRun
-                // state not reaching the user's actual shell).
-                //
-                // Values with arguments are split on whitespace. This
-                // does not honor Windows CLI quoting rules; users who
-                // need quoted arguments should use the direct command
-                // form, which takes an argv array as-is.
-                //
-                // Note we don't free any of the memory below since it is
-                // allocated in the arena.
-                if (std.mem.indexOfAny(u8, v, " \t") == null) {
-                    // No arguments. If the shell is literally "cmd.exe"
-                    // (the default), resolve via %COMSPEC% which is the
-                    // documented path to the current command processor.
-                    // Other values are passed as-is and resolved by
-                    // `internal_os.path.expand` in Command.startWindows.
-                    const argv0 = if (std.ascii.eqlIgnoreCase(v, "cmd.exe"))
-                        global.environ().getAlloc(alloc, "COMSPEC") catch
-                            try alloc.dupe(u8, v)
-                    else
-                        try alloc.dupe(u8, v);
-                    try args.append(alloc, try alloc.dupeSentinel(u8, argv0), 0);
-                } else {
-                    var it = std.mem.tokenizeAny(u8, v, " \t");
-                    while (it.next()) |tok| {
-                        try args.append(alloc, try alloc.dupeSentinel(u8, tok), 0);
-                    }
-                }
-                break :shell try args.toOwnedSlice(alloc);
-            } else {
-                // We run our shell wrapped in `/bin/sh` so that we don't have
-                // to parse the command line ourselves if it has arguments.
-                // Additionally, some environments (NixOS, I found) use /bin/sh
-                // to setup some environment variables that are important to
-                // have set.
-                try args.append(alloc, "/bin/sh");
-                try args.append(alloc, "-c");
-            }
+            // We run our shell wrapped in `/bin/sh` so that we don't have
+            // to parse the command line ourselves if it has arguments.
+            // Additionally, some environments (NixOS, I found) use /bin/sh
+            // to setup some environment variables that are important to
+            // have set.
+            try args.append(alloc, "/bin/sh");
+            try args.append(alloc, "-c");
 
             try args.append(alloc, v);
             break :shell try args.toOwnedSlice(alloc);
@@ -1991,8 +1845,6 @@ test "execCommand darwin: direct command" {
 }
 
 test "execCommand: shell command, empty passwd" {
-    if (comptime builtin.target.os.tag == .windows) return error.SkipZigTest;
-
     const testing = std.testing;
     var arena = ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -2017,8 +1869,6 @@ test "execCommand: shell command, empty passwd" {
 }
 
 test "execCommand: shell command, error passwd" {
-    if (comptime builtin.target.os.tag == .windows) return error.SkipZigTest;
-
     const testing = std.testing;
     var arena = ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -2043,8 +1893,6 @@ test "execCommand: shell command, error passwd" {
 }
 
 test "execCommand: direct command, error passwd" {
-    if (comptime builtin.target.os.tag == .windows) return error.SkipZigTest;
-
     const testing = std.testing;
     var arena = ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -2069,8 +1917,6 @@ test "execCommand: direct command, error passwd" {
 }
 
 test "execCommand: direct command, config freed" {
-    if (comptime builtin.target.os.tag == .windows) return error.SkipZigTest;
-
     const testing = std.testing;
     var arena = ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -2098,87 +1944,6 @@ test "execCommand: direct command, config freed" {
     try testing.expectEqual(2, result.len);
     try testing.expectEqualStrings(result[0], "foo");
     try testing.expectEqualStrings(result[1], "bar baz");
-}
-
-test "execCommand windows: bare cmd.exe resolves via COMSPEC" {
-    if (comptime builtin.target.os.tag != .windows) return error.SkipZigTest;
-
-    const testing = std.testing;
-    var arena = ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const alloc = arena.allocator();
-
-    const result = try execCommand(alloc, .{ .shell = "cmd.exe" }, struct {
-        fn get(_: Allocator) !PasswdEntry {
-            return .{};
-        }
-    });
-
-    try testing.expectEqual(1, result.len);
-
-    // Expect COMSPEC if available, otherwise the documented fallback.
-    const expected = testing.environ.getAlloc(alloc, "COMSPEC") catch
-        try alloc.dupe(u8, "C:\\Windows\\System32\\cmd.exe");
-    try testing.expectEqualStrings(expected, result[0]);
-}
-
-test "execCommand windows: bare non-cmd shell is passed through" {
-    if (comptime builtin.target.os.tag != .windows) return error.SkipZigTest;
-
-    const testing = std.testing;
-    var arena = ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const alloc = arena.allocator();
-
-    const result = try execCommand(alloc, .{ .shell = "pwsh.exe" }, struct {
-        fn get(_: Allocator) !PasswdEntry {
-            return .{};
-        }
-    });
-
-    try testing.expectEqual(1, result.len);
-    try testing.expectEqualStrings("pwsh.exe", result[0]);
-}
-
-test "execCommand windows: shell with args is split on whitespace" {
-    if (comptime builtin.target.os.tag != .windows) return error.SkipZigTest;
-
-    const testing = std.testing;
-    var arena = ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const alloc = arena.allocator();
-
-    const result = try execCommand(alloc, .{ .shell = "wsl ~" }, struct {
-        fn get(_: Allocator) !PasswdEntry {
-            return .{};
-        }
-    });
-
-    try testing.expectEqual(2, result.len);
-    try testing.expectEqualStrings("wsl", result[0]);
-    try testing.expectEqualStrings("~", result[1]);
-}
-
-test "execCommand windows: direct command is passed through unchanged" {
-    if (comptime builtin.target.os.tag != .windows) return error.SkipZigTest;
-
-    const testing = std.testing;
-    var arena = ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const alloc = arena.allocator();
-
-    const result = try execCommand(alloc, .{ .direct = &.{
-        "C:\\tools\\foo.exe",
-        "arg with spaces",
-    } }, struct {
-        fn get(_: Allocator) !PasswdEntry {
-            return .{};
-        }
-    });
-
-    try testing.expectEqual(2, result.len);
-    try testing.expectEqualStrings("C:\\tools\\foo.exe", result[0]);
-    try testing.expectEqualStrings("arg with spaces", result[1]);
 }
 
 // Variables that another terminal set for its own programs must not reach

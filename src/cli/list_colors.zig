@@ -91,18 +91,7 @@ fn prettyPrint(alloc: Allocator, keys: [][]const u8) !u8 {
     try tty.writer().writeAll(vaxis.ctlseqs.unicode_set);
     defer tty.writer().writeAll(vaxis.ctlseqs.unicode_reset) catch {};
 
-    const winsize: vaxis.Winsize = switch (builtin.target.os.tag) {
-        // We use some default, it doesn't really matter for what
-        // we're doing because we don't do any wrapping.
-        .windows => .{
-            .rows = 24,
-            .cols = 120,
-            .x_pixel = 1024,
-            .y_pixel = 768,
-        },
-
-        else => try tty.getWinsize(),
-    };
+    const winsize = try tty.getWinsize();
     try vx.resize(alloc, tty.writer(), winsize);
 
     const win = vx.window();

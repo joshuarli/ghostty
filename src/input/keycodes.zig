@@ -10,7 +10,6 @@ const Key = @import("key.zig").Key;
 pub const entries: []const Entry = entries: {
     const native_idx = switch (builtin.target.os.tag) {
         .macos => 4, // mac
-        .windows => 3, // win
         .linux => 2, // xkb
         else => @compileError("unsupported platform"),
     };

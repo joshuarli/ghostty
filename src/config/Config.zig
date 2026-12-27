@@ -4450,9 +4450,7 @@ pub fn loadDefaultFiles(self: *Config, alloc: Allocator) !void {
 /// Load and parse the CLI args.
 pub fn loadCliArgs(self: *Config, alloc_gpa: Allocator) !void {
     switch (builtin.target.os.tag) {
-        .windows => {},
-
-        // Fast-path if we are Linux/BSD and have no args.
+        // Fast-path if we are Linux and have no args.
         .linux => if (global.args().vector.len <= 1) return,
 
         // Everything else we have to at least try because it may
@@ -4969,48 +4967,26 @@ pub fn finalize(self: *Config) !void {
                 if (wd != .home) break :command;
             }
 
-            switch (builtin.target.os.tag) {
-                .windows => {
-                    if (self.command == null) {
-                        log.warn("no default shell found, will default to using cmd", .{});
-                        self.command = .{ .shell = "cmd.exe" };
-                    }
+            // We need the passwd entry for the remainder
+            const pw = try internal_os.passwd.get(alloc);
+            if (self.command == null) {
+                if (pw.shell) |sh| {
+                    log.info("default shell src=passwd value={s}", .{sh});
+                    self.command = .{ .shell = sh };
+                }
+            }
 
-                    if (wd == .home) {
-                        var environ_map = try global.environMap();
-                        defer environ_map.deinit();
-                        var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-                        if (try internal_os.home(global.io(), &environ_map, &buf)) |home| {
-                            wd = .{ .path = try alloc.dupe(u8, home) };
-                        } else {
-                            wd = .inherit;
-                        }
-                    }
-                },
+            if (wd == .home) {
+                if (pw.home) |home| {
+                    log.info("default working directory src=passwd value={s}", .{home});
+                    wd = .{ .path = home };
+                } else {
+                    wd = .inherit;
+                }
+            }
 
-                else => {
-                    // We need the passwd entry for the remainder
-                    const pw = try internal_os.passwd.get(alloc);
-                    if (self.command == null) {
-                        if (pw.shell) |sh| {
-                            log.info("default shell src=passwd value={s}", .{sh});
-                            self.command = .{ .shell = sh };
-                        }
-                    }
-
-                    if (wd == .home) {
-                        if (pw.home) |home| {
-                            log.info("default working directory src=passwd value={s}", .{home});
-                            wd = .{ .path = home };
-                        } else {
-                            wd = .inherit;
-                        }
-                    }
-
-                    if (self.command == null) {
-                        log.warn("no default shell found, will default to using sh", .{});
-                    }
-                },
+            if (self.command == null) {
+                log.warn("no default shell found, will default to using sh", .{});
             }
         }
     }
@@ -5472,11 +5448,6 @@ pub const ChangeIterator = struct {
 /// as possible because magic sucks, but each place is well documented.
 fn probableCliEnvironment() bool {
     switch (builtin.target.os.tag) {
-        // Windows has its own problems, just ignore it for now since
-        // its not a real supported target and GTK via WSL2 assuming
-        // single instance is probably fine.
-        .windows => return false,
-
         // On macOS, we don't want to detect `open` calls as CLI envs.
         // Our desktop detection on macOS is very accurate due to how
         // processes are launched on macOS, so if we detect we're launched
@@ -10241,13 +10212,7 @@ pub const Theme = struct {
         // we're parsing a light/dark mode theme pair. Note that "=" isn't
         // actually valid for setting a light/dark mode pair but I anticipate
         // it'll be a common typo.
-        //
-        // On Windows, a colon at index 1 is a drive letter (e.g. C:\...)
-        // and should not trigger light/dark pair parsing.
-        const has_colon = if (comptime builtin.target.os.tag == .windows)
-            if (std.mem.indexOf(u8, input, ":")) |idx| idx != 1 else false
-        else
-            std.mem.indexOf(u8, input, ":") != null;
+        const has_colon = std.mem.indexOf(u8, input, ":") != null;
         if (std.mem.indexOf(u8, input, ",") != null or
             std.mem.indexOf(u8, input, "=") != null or
             has_colon)

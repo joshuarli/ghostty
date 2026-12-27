@@ -2,7 +2,6 @@ const std = @import("std");
 const builtin = @import("builtin");
 const args = @import("args.zig");
 const Action = @import("ghostty.zig").Action;
-const Arena = std.heap.ArenaAllocator;
 const Allocator = std.mem.Allocator;
 const configpkg = @import("../config.zig");
 const Config = configpkg.Config;
@@ -235,18 +234,7 @@ fn prettyPrint(alloc: Allocator, keybinds: Config.Keybinds) !u8 {
     try writer.writeAll(vaxis.ctlseqs.unicode_set);
     defer writer.writeAll(vaxis.ctlseqs.unicode_reset) catch {};
 
-    const winsize: vaxis.Winsize = switch (builtin.target.os.tag) {
-        // We use some default, it doesn't really matter for what
-        // we're doing because we don't do any wrapping.
-        .windows => .{
-            .rows = 24,
-            .cols = 120,
-            .x_pixel = 1024,
-            .y_pixel = 768,
-        },
-
-        else => try tty.getWinsize(),
-    };
+    const winsize = try tty.getWinsize();
     try vx.resize(alloc, writer, winsize);
 
     const win = vx.window();

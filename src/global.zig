@@ -12,8 +12,7 @@ const oni = @import("oniguruma");
 const renderer = @import("renderer.zig");
 const apprt = @import("apprt.zig");
 const assert = @import("quirks.zig").inlineAssert;
-const allocTmpDir = @import("os/file.zig").allocTmpDir;
-const freeTmpDir = @import("os/file.zig").freeTmpDir;
+const tmpDir = @import("os/file.zig").tmpDir;
 
 // This file should only be imported for certain platforms.
 comptime {
@@ -66,16 +65,7 @@ pub fn init(opts: InitOpts) !void {
         },
         .args = switch (opts) {
             .main, .tool => |m| m.args,
-            // TODO: Using the C API from Windows is unsupported at this time.
-            //
-            // When do we plan on supporting Windows, it's recommended to
-            // ensure that the C API can take a UNICODE_STRING (aka []16, a
-            // WTF-16 string) so that it can just be passed into
-            // std.process.Args.Vector directly.
-            .c => |c| .{ .vector = if (builtin.target.os.tag == .windows)
-                return error.UnsupportedOSForCApi
-            else
-                c.argv[0..c.argc] },
+            .c => |c| .{ .vector = c.argv[0..c.argc] },
         },
         .tmp_dir_path = null,
         .action = null,
@@ -121,7 +111,7 @@ pub fn init(opts: InitOpts) !void {
     });
 
     // Discover and save the temporary directory path
-    self.tmp_dir_path = try allocTmpDir(self.alloc, self.environ);
+    self.tmp_dir_path = tmpDir(self.environ);
 
     // We first try to parse any action that we may be executing.
     // Tool binaries (ghostty-bench, ghostty-gen) have their own action
@@ -208,9 +198,6 @@ pub fn deinit() void {
 
     self.resources_dir.deinit(self.alloc);
 
-    // Release our tmp_dir_path if needed
-    if (self.tmp_dir_path) |td| freeTmpDir(self.alloc, td);
-
     // Release our I/O instance
     self.io_impl.deinit();
 
@@ -259,8 +246,7 @@ pub fn environMap() !std.process.Environ.Map {
 }
 
 /// Re-synchronizes the global Environ (both the higher-level and I/O versions)
-/// from the process. No-op on Windows, asserts libc and an initialized global
-/// state on everything else.
+/// from the process. Asserts libc and an initialized global state.
 ///
 /// It is not valid to run this within any code that needs to be run through
 /// tests. For any of these, re-factor the code to take an environment map
@@ -276,20 +262,15 @@ pub fn environMap() !std.process.Environ.Map {
 /// `unsetenv` - as a rule, beyond initialization, favor
 /// `std.process.Environ.Map` whenever possible.
 pub fn syncEnviron() void {
-    switch (builtin.target.os.tag) {
-        .windows => {},
-        else => {
-            assert(builtin.link_libc);
-            assert(!builtin.is_test);
-            const new_environ: std.process.Environ = .{ .block = .{ .slice = std.c.environ[0..env_len: {
-                var len: usize = 0;
-                while (std.c.environ[len]) |_| : (len += 1) {}
-                break :env_len len;
-            } :null] } };
-            state.?.environ = new_environ;
-            state.?.io_impl.environ = .{ .process_environ = new_environ };
-        },
-    }
+    assert(builtin.link_libc);
+    assert(!builtin.is_test);
+    const new_environ: std.process.Environ = .{ .block = .{ .slice = std.c.environ[0..env_len: {
+        var len: usize = 0;
+        while (std.c.environ[len]) |_| : (len += 1) {}
+        break :env_len len;
+    } :null] } };
+    state.?.environ = new_environ;
+    state.?.io_impl.environ = .{ .process_environ = new_environ };
 }
 
 /// Helper to return either the state's args, or one from testing.
@@ -378,9 +359,6 @@ pub const GlobalState = struct {
     }
 
     fn initSignals() void {
-        // Only posix systems.
-        if (comptime builtin.target.os.tag == .windows) return;
-
         const p = std.posix;
 
         var sa: p.Sigaction = .{

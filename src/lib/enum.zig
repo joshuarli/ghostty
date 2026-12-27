@@ -118,8 +118,6 @@ fn ghosttyHEnumCheck(expected: anytype, actual: anytype) CheckError!void {
 pub fn checkGhosttyHEnum(comptime T: type, comptime prefix: []const u8) CheckError!void {
     // these targets don't support libc, which is required for this test
     if (comptime builtin.cpu.arch.isWasm()) return error.SkipZigTest;
-    if (comptime builtin.os.tag == .windows) return error.SkipZigTest;
-
     try checkEnum("ghostty.h", @import("ghostty-h"), T, null, prefix, ghosttyHEnumCheck);
 }
 

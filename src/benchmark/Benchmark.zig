@@ -134,12 +134,6 @@ pub const VTable = struct {
 };
 
 test Benchmark {
-    switch (builtin.target.os.tag) {
-        .windows,
-        => return error.SkipZigTest,
-        else => {},
-    }
-
     const testing = std.testing;
     const Simple = struct {
         const Self = @This();

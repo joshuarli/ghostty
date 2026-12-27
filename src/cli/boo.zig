@@ -178,12 +178,6 @@ pub fn run(gpa: Allocator) !u8 {
     var env_map = try global.environMap();
     defer env_map.deinit();
 
-    // Disable on non-desktop systems.
-    switch (builtin.target.os.tag) {
-        .windows, .macos, .linux => {},
-        else => return 1,
-    }
-
     var opts: Options = .{};
     defer opts.deinit();
 

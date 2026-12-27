@@ -55,9 +55,6 @@ pub fn launchedFromDesktop() bool {
             break :ul gio_pid == pid;
         },
 
-        // TODO: This should have some logic to detect this. Perhaps std.lang.subsystem
-        .windows => false,
-
         else => @compileError("unsupported platform"),
     };
 }

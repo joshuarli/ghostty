@@ -5743,10 +5743,7 @@ fn writeScreenFile(
     var file = try tmp_dir.dir.createFile(
         global.io(),
         filename,
-        switch (builtin.target.os.tag) {
-            .windows => .{},
-            else => .{ .permissions = .fromMode(0o600) },
-        },
+        .{ .permissions = .fromMode(0o600) },
     );
     defer file.close(global.io());
 

@@ -471,18 +471,14 @@ pub const EnvVar = extern struct {
     value: [*:0]const u8,
 };
 
-/// Require an absolute path to a directory the child can enter. On POSIX,
-/// check search permission using effective credentials, as chdir does, without
-/// requiring read permission (#15517).
+/// Require an absolute path to a directory the child can enter. Check search
+/// permission using effective credentials, as chdir does, without requiring
+/// read permission (#15517).
 fn validateWorkingDirectory(io: std.Io, path: [:0]const u8) !void {
     if (!std.fs.path.isAbsolute(path)) return error.NotAbsolute;
 
     const stat = try std.Io.Dir.cwd().statFile(io, path, .{});
     if (stat.kind != .directory) return error.NotDir;
-
-    if (comptime builtin.os.tag == .windows) {
-        return std.Io.Dir.accessAbsolute(io, path, .{ .execute = true });
-    }
 
     switch (searchPermission(path)) {
         .SUCCESS => return,
@@ -514,9 +510,6 @@ fn searchPermission(path: [*:0]const u8) std.posix.E {
 }
 
 test validateWorkingDirectory {
-    // Windows doesn't have POSIX permission bits.
-    if (comptime builtin.os.tag == .windows) return error.SkipZigTest;
-
     const testing = std.testing;
     const io = testing.io;
     const alloc = testing.allocator;

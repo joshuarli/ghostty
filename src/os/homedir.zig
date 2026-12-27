@@ -13,8 +13,6 @@ const Error = error{
 pub inline fn home(io: std.Io, environ_map: *const std.process.Environ.Map, buf: []u8) !?[]const u8 {
     return switch (builtin.target.os.tag) {
         .linux, .macos => try homeUnix(io, environ_map, buf),
-        .windows => homeWindows(environ_map, buf) catch return error.BufferTooSmall,
-
         else => @compileError("unimplemented"),
     };
 }
@@ -73,13 +71,6 @@ fn homeUnix(io: std.Io, environ_map: *const std.process.Environ.Map, buf: []u8) 
     return null;
 }
 
-fn homeWindows(environ_map: *const std.process.Environ.Map, buf: []u8) !?[]const u8 {
-    var writer: std.Io.Writer = .fixed(buf);
-    _ = try writer.write(environ_map.get("HOMEDRIVE") orelse return null);
-    _ = try writer.write(environ_map.get("HOMEPATH") orelse return null);
-    return writer.buffered();
-}
-
 fn trimSpace(input: []const u8) []const u8 {
     return std.mem.trim(u8, input, " \n\t");
 }
@@ -102,10 +93,6 @@ pub fn expandHome(
 ) ExpandError![]const u8 {
     return switch (builtin.target.os.tag) {
         .linux, .macos => try expandHomeUnix(io, environ_map, path, buf),
-
-        // `~/` is not an idiom generally used on Windows
-        .windows => return path,
-
         else => @compileError("unimplemented"),
     };
 }
@@ -131,8 +118,6 @@ fn expandHomeUnix(
 }
 
 test "expandHomeUnix" {
-    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
-
     const testing = std.testing;
     const io = testing.io;
     const allocator = testing.allocator;
