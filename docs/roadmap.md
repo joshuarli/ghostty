@@ -39,12 +39,12 @@ What the runs taught:
 - Build the OpenGL profile without `-Dtarget`, which turns off the system library paths, and with `mesa-dev mesa-gles fontconfig-dev freetype-dev` installed.
 - Run one container job at a time. The container VM crashed under more.
 
-Needs the owner, and blocks a release only:
+Owner decisions (2026-12-27):
 
-- The right to redistribute the personal font (its GlassTTY origin).
-- A quiet Linux machine for the CRT latency at 1080p and 4K, and physical Linux hardware with a sound card.
-- A look at the macOS window on screen: the CRT effect, the start in full screen, opening the bundle from Finder, a real input method, VoiceOver and audible sound.
-- Whether XTTY should have CI. It has none.
+- **Font rights: settled.** The owner confirms the right to embed and redistribute the personal font. The licensing gate in DB4 is met for that font.
+- **Linux hardware: none yet.** The CRT latency at 1080p and 4K, audible ALSA sound and a physical display wait until the owner has a machine. They block a Linux release and DB5I, not the other cuts. Until then use containers, emulation and the VM, and report those results as such.
+- **XTTY gets CI** that follows the fleet's rules. XTTY's roadmap has the task.
+- **The macOS check on screen comes last.** The owner does it once, at the very end, on the release candidate: the CRT effect, the start in full screen, opening the bundle from Finder, a real input method, VoiceOver and audible sound. Do not ask for it earlier; automate what can be automated.
 
 ## Sequence
 
