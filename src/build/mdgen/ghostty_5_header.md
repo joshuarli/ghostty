@@ -60,7 +60,7 @@ executing the command `ghostty +show-config --default --docs`. Note that this wi
 output the full default configuration with docs to stdout, so you may want to
 pipe that through a pager, an editor, etc.
 
-Note: You'll see a lot of weird blank configurations like `font-family =`. This
+Note: You'll see a lot of weird blank configurations like `font-feature =`. This
 is a valid syntax to specify the default behavior (no value). The `+show-config`
 outputs it so it's clear that key is defaulting and also to have something to
 attach the doc comment to.

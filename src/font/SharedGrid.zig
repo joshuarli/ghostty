@@ -30,7 +30,6 @@ const Collection = font.Collection;
 const Face = font.Face;
 const Glyph = font.Glyph;
 const Library = font.Library;
-const DeferredFace = font.DeferredFace;
 const Metrics = font.Metrics;
 const Presentation = font.Presentation;
 const Style = font.Style;
@@ -52,8 +51,6 @@ id: usize,
 
 /// Cache for codepoints to font indexes in a group.
 codepoints: std.HashMapUnmanaged(CodepointKey, ?Collection.Index, CodepointKey.Context, 80) = .{},
-
-clusters: std.StringHashMapUnmanaged(?Collection.Index) = .{},
 
 /// Cache for glyph renders into the atlas.
 glyphs: std.HashMapUnmanaged(GlyphKey, Render, GlyphKey.Context, 80) = .{},
@@ -87,9 +84,8 @@ pub const InitError = std.mem.Allocator.Error || Collection.UpdateMetricsError;
 
 /// Initialize the grid.
 ///
-/// The resolver must have a collection that supports deferred loading
-/// (collection.load_options != null). This is because we need the load
-/// options data to determine grid metrics and setup our sprite font.
+/// The resolver must have a collection with load options. We need them to
+/// determine grid metrics and setup our sprite font.
 ///
 /// SharedGrid always configures the sprite font. This struct is expected to be
 /// used with a terminal grid and therefore the sprite font is always
@@ -136,9 +132,6 @@ pub fn init(
 /// Deinit. Assumes no concurrent access so no lock is taken.
 pub fn deinit(self: *SharedGrid, alloc: Allocator) void {
     self.codepoints.deinit(alloc);
-    var clusters = self.clusters.keyIterator();
-    while (clusters.next()) |key| alloc.free(key.*);
-    self.clusters.deinit(alloc);
     self.glyphs.deinit(alloc);
     self.atlas_grayscale.deinit(alloc);
     self.atlas_color.deinit(alloc);
@@ -166,11 +159,6 @@ pub fn cellSize(self: *SharedGrid) renderer.CellSize {
 }
 
 /// Get the font index for a given codepoint. This is cached.
-///
-/// This always forces loading any deferred fonts since we assume that if
-/// you're looking up an index that the caller plans to use the font. By
-/// loading the font in this function we can ensure thread-safety on the
-/// load without complicating future calls.
 pub fn getIndex(
     self: *SharedGrid,
     alloc: Allocator,
@@ -198,100 +186,8 @@ pub fn getIndex(
     errdefer self.codepoints.removeByPtr(gop.key_ptr);
 
     // Load a value and cache it. This even caches negative matches.
-    const value = self.resolver.getIndex(alloc, cp, style, p);
+    const value = self.resolver.getIndex(cp, style, p);
     gop.value_ptr.* = value;
-
-    if (value) |idx| preload: {
-        // If the font is a sprite font then we don't need to preload
-        // because getFace doesn't work with special fonts.
-        if (idx.special() != null) break :preload;
-
-        // Load the face in case its deferred. The errors listed below
-        // mean the face has no file we can open or read, so it never will
-        // load: treat the codepoint as having no font and cache that.
-        // Returning the error would make the caller drop everything around
-        // this codepoint (the renderer clears the whole row) and retry the
-        // same failing load on every frame. Anything else, running out of
-        // memory included, is returned and the errdefer above forgets this
-        // lookup.
-        //
-        // The switch is over anyerror because the error set depends on the
-        // font backend: the fontconfig errors exist only with fontconfig,
-        // FontHasNoFile and FontPathCantDecode only with CoreText, and a
-        // prong naming an error outside the set does not compile.
-        _ = self.resolver.collection.getFace(idx) catch |err| switch (@as(anyerror, err)) {
-            error.FontconfigNoMatch,
-            error.FontconfigTypeMismatch,
-            error.FontconfigNoId,
-            error.FontHasNoFile,
-            error.FontPathCantDecode,
-            error.CannotOpenResource,
-            error.UnknownFileFormat,
-            error.InvalidFileFormat,
-            => {
-                log.warn(
-                    "unable to load face for codepoint={X} err={}",
-                    .{ cp, err },
-                );
-                gop.value_ptr.* = null;
-                return null;
-            },
-            else => return err,
-        };
-    }
-
-    return value;
-}
-
-fn clusterKey(
-    alloc: Allocator,
-    cluster: []const u21,
-    style: Style,
-    p: ?Presentation,
-) Allocator.Error![]u8 {
-    const key = try alloc.alloc(u8, 2 + cluster.len * @sizeOf(u21));
-    key[0] = @intFromEnum(style);
-    key[1] = if (p) |v| @intFromEnum(v) + 1 else 0;
-    @memcpy(key[2..], std.mem.sliceAsBytes(cluster));
-    return key;
-}
-
-pub fn getClusterIndex(
-    self: *SharedGrid,
-    alloc: Allocator,
-    cluster: []const u21,
-    style: Style,
-    p: ?Presentation,
-) !?Collection.Index {
-    var probe_buf: [256]u8 = undefined;
-    var probe_fba = std.heap.FixedBufferAllocator.init(&probe_buf);
-    const probe = clusterKey(probe_fba.allocator(), cluster, style, p) catch
-        try clusterKey(alloc, cluster, style, p);
-    defer if (!probe_fba.ownsSlice(probe)) alloc.free(probe);
-
-    {
-        self.lock.lockSharedUncancelable(global.io());
-        defer self.lock.unlockShared(global.io());
-        if (self.clusters.get(probe)) |v| return v;
-    }
-
-    self.lock.lockUncancelable(global.io());
-    defer self.lock.unlock(global.io());
-
-    if (self.clusters.get(probe)) |v| return v;
-
-    const key = try alloc.dupe(u8, probe);
-    errdefer alloc.free(key);
-    try self.clusters.putNoClobber(alloc, key, null);
-    errdefer _ = self.clusters.remove(key);
-
-    const value = self.resolver.getClusterIndex(alloc, cluster, style, p);
-    self.clusters.getPtr(key).?.* = value;
-
-    if (value) |idx| {
-        if (idx.special() == null) _ = try self.resolver.collection.getFace(idx);
-    }
-
     return value;
 }
 
@@ -304,6 +200,9 @@ pub fn hasCodepoint(
 ) bool {
     self.lock.lockSharedUncancelable(global.io());
     defer self.lock.unlockShared(global.io());
+    if (idx.special()) |special| return switch (special) {
+        .sprite => self.resolver.sprite.?.hasCodepoint(cp, p),
+    };
     return self.resolver.collection.hasCodepoint(
         idx,
         cp,
@@ -318,7 +217,7 @@ pub const Render = struct {
 
 /// Render a codepoint. This uses the first font index that has the codepoint
 /// and matches the presentation requested. If the codepoint cannot be found
-/// in any font, an null render is returned.
+/// in any font, the missing glyph sprite is rendered.
 pub fn renderCodepoint(
     self: *SharedGrid,
     alloc: Allocator,
@@ -326,21 +225,27 @@ pub fn renderCodepoint(
     style: Style,
     p: ?Presentation,
     opts: RenderOptions,
-) !?Render {
+) !Render {
     // Note: we could optimize the below to use way less locking, but
     // at the time of writing this codepath is only called for preedit
     // text which is relatively rare and almost non-existent in multiple
     // surfaces at the same time.
 
     // Get the font that has the codepoint
-    const index = try self.getIndex(alloc, cp, style, p) orelse return null;
+    const index = try self.getIndex(alloc, cp, style, p) orelse
+        return try self.renderGlyph(
+            alloc,
+            font.sprite_index,
+            @backingInt(font.Sprite.missing_glyph),
+            opts,
+        );
 
-    // Get the glyph for the font
-    const glyph_index = glyph_index: {
+    // Get the glyph for the font. A sprite's glyph index is its codepoint.
+    const glyph_index = if (index.special() != null) cp else glyph_index: {
         self.lock.lockSharedUncancelable(global.io());
         defer self.lock.unlockShared(global.io());
         const face = try self.resolver.collection.getFace(index);
-        break :glyph_index face.glyphIndex(cp) orelse return null;
+        break :glyph_index face.glyphIndex(cp).?;
     };
 
     // Render
@@ -369,16 +274,9 @@ pub const RenderGlyphError = error{
     CorruptedFontHeader,
     CouldNotFindContext,
     DebugOpCode,
-    DeferredLoadingUnavailable,
     DivideByZero,
     ENDFInExecStream,
     ExecutionTooLong,
-    FontHasNoFile,
-    FontPathCantDecode,
-    FontconfigFailed,
-    FontconfigNoId,
-    FontconfigNoMatch,
-    FontconfigTypeMismatch,
     GlyphResizeFailed,
     HarfbuzzFailed,
     HmtxTableMissing,
@@ -692,58 +590,6 @@ test getIndex {
         try testing.expectEqual(Style.regular, idx.style);
         try testing.expectEqual(@as(Collection.Index.IndexInt, 0), idx.idx);
     }
-}
-
-test "getIndex: face that fails to load is treated as no font" {
-    // Fontconfig can hand back a match whose charset claims a codepoint but
-    // which has no file to load. Choosing that face for the codepoint must
-    // not turn into an error: the renderer would drop the whole row and
-    // retry the load on every frame.
-    if (comptime font.options.backend != .fontconfig_freetype) return error.SkipZigTest;
-
-    const testing = std.testing;
-    const alloc = testing.allocator;
-    const fontconfig = @import("fontconfig");
-
-    var lib = try Library.init(alloc);
-    defer lib.deinit();
-
-    var grid = try testGrid(.normal, alloc, lib);
-    defer grid.deinit(alloc);
-
-    // U+1F17C NEGATIVE SQUARED LATIN CAPITAL LETTER M, which the primary
-    // font does not have.
-    const cp = 0x1F17C;
-
-    const pat = fontconfig.Pattern.create();
-    {
-        const cs = fontconfig.CharSet.create();
-        defer cs.destroy();
-        try testing.expect(cs.addChar(cp));
-        try testing.expect(pat.add(.charset, .{ .char_set = cs }, false));
-    }
-    try testing.expect(pat.add(.lang, .{ .string = "en" }, false));
-    var deferred: DeferredFace = .{ .fc = .{
-        .pattern = pat,
-        .charset = (try pat.get(.charset, 0)).char_set,
-        .langset = try pat.get(.lang, 0),
-        .variations = &.{},
-    } };
-    _ = grid.resolver.collection.addDeferred(alloc, deferred, .{
-        .style = .regular,
-        .fallback = true,
-        .size_adjustment = .none,
-    }) catch |err| {
-        deferred.deinit();
-        return err;
-    };
-
-    try testing.expectEqual(null, try grid.getIndex(alloc, cp, .regular, null));
-
-    // The miss is cached rather than retried.
-    const key = CodepointKey.from(.{ .style = .regular, .codepoint = cp, .presentation = null });
-    try testing.expectEqual(@as(??Collection.Index, @as(?Collection.Index, null)), grid.codepoints.get(key));
-    try testing.expectEqual(null, try grid.getIndex(alloc, cp, .regular, null));
 }
 
 test "renderGlyph error after cache insert rolls back cache entry" {

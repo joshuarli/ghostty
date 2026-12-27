@@ -370,3 +370,31 @@ pub fn cursor_underline(
         .height = @intCast(metrics.cursor_thickness),
     }, .on);
 }
+
+/// A hollow box over all cells of the grapheme, with a gap on every side so
+/// that neighbours stay distinct.
+pub fn missing_glyph(
+    cp: u32,
+    canvas: *font.sprite.Canvas,
+    width: u32,
+    height: u32,
+    metrics: font.Metrics,
+) !void {
+    _ = cp;
+
+    const x = @max(1, metrics.cell_width / 8);
+    const y = @max(1, metrics.cell_height / 8);
+    const thick = metrics.box_thickness;
+    canvas.rect(.{
+        .x = @intCast(x),
+        .y = @intCast(y),
+        .width = @intCast(width -| x * 2),
+        .height = @intCast(height -| y * 2),
+    }, .on);
+    canvas.rect(.{
+        .x = @intCast(x + thick),
+        .y = @intCast(y + thick),
+        .width = @intCast(width -| (x + thick) * 2),
+        .height = @intCast(height -| (y + thick) * 2),
+    }, .off);
+}

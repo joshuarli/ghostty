@@ -586,7 +586,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             font_thicken: bool,
             font_thicken_strength: u8,
             font_features: std.ArrayList([:0]const u8),
-            font_styles: font.CodepointResolver.StyleStatus,
             font_shaping_break: configpkg.FontShapingBreak,
             cursor_color: ?configpkg.Config.TerminalColor,
             cursor_opacity: f64,
@@ -638,12 +637,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 // Copy our font features
                 const font_features = try config.@"font-feature".clone(alloc);
 
-                // Get our font styles
-                var font_styles = font.CodepointResolver.StyleStatus.initFill(true);
-                font_styles.set(.bold, config.@"font-style-bold" != .false);
-                font_styles.set(.italic, config.@"font-style-italic" != .false);
-                font_styles.set(.bold_italic, config.@"font-style-bold-italic" != .false);
-
                 // Our link configs
                 const links = try link.Set.fromConfig(
                     alloc,
@@ -656,7 +649,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     .font_thicken = config.@"font-thicken",
                     .font_thicken_strength = config.@"font-thicken-strength",
                     .font_features = font_features.list,
-                    .font_styles = font_styles,
                     .font_shaping_break = config.@"font-shaping-break",
 
                     .cursor_color = config.@"cursor-color",
@@ -3576,7 +3568,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
 
                 .lock => self.font_grid.renderCodepoint(
                     self.alloc,
-                    0xF023, // lock symbol
+                    '●',
                     .regular,
                     .text,
                     .{
@@ -3585,11 +3577,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     },
                 ) catch |err| {
                     log.warn("error rendering cursor glyph err={}", .{err});
-                    return;
-                } orelse {
-                    // This should never happen because we embed nerd
-                    // fonts so we just log and return instead of fallback.
-                    log.warn("failed to find lock symbol for cursor codepoint=0xF023", .{});
                     return;
                 },
             };
@@ -3615,22 +3602,19 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             screen_fg: terminal.color.RGB,
         ) !void {
             // Render the glyph for our preedit text
-            const render_ = self.font_grid.renderCodepoint(
+            const render = self.font_grid.renderCodepoint(
                 self.alloc,
                 @intCast(cp.codepoint),
                 .regular,
                 .text,
                 .{
+                    .cell_width = if (cp.wide) 2 else 1,
                     .grid_metrics = self.grid_metrics,
                     .thicken = self.config.font_thicken,
                     .thicken_strength = self.config.font_thicken_strength,
                 },
             ) catch |err| {
                 log.warn("error rendering preedit glyph err={}", .{err});
-                return;
-            };
-            const render = render_ orelse {
-                log.warn("failed to find font for preedit codepoint={X}", .{cp.codepoint});
                 return;
             };
 

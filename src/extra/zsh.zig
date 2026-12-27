@@ -32,12 +32,6 @@ fn writeZshCompletions(writer: *std.Io.Writer, comptime os: std.Target.Os.Tag) !
     try writer.writeAll(
         \\#compdef ghostty
         \\
-        \\_fonts () {
-        \\  local font_list=$(ghostty +list-fonts | grep -Z '^[A-Z]')
-        \\  local fonts=(${(f)font_list})
-        \\  _describe -t fonts 'fonts' fonts
-        \\}
-        \\
         \\_themes() {
         \\  local theme_list=$(ghostty +list-themes | sed -E 's/^(.*) \(.*$/\1/')
         \\  local themes=(${(f)theme_list})
@@ -55,10 +49,7 @@ fn writeZshCompletions(writer: *std.Io.Writer, comptime os: std.Target.Os.Tag) !
         try writer.writeAll("    \"--");
         try writer.writeAll(name);
 
-        if (std.mem.startsWith(u8, name, "font-family")) {
-            try writer.writeAll(equals_required);
-            try writer.writeAll("_fonts");
-        } else if (std.mem.eql(u8, "theme", name)) {
+        if (std.mem.eql(u8, "theme", name)) {
             try writer.writeAll(equals_required);
             try writer.writeAll("_themes");
         } else if (std.mem.eql(u8, "working-directory", name)) {

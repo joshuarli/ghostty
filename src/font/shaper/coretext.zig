@@ -12,7 +12,6 @@ const FeatureList = font.shape.FeatureList;
 const default_features = font.shape.default_features;
 const Face = font.Face;
 const Collection = font.Collection;
-const DeferredFace = font.DeferredFace;
 const Group = font.Group;
 const GroupCache = font.GroupCache;
 const Library = font.Library;
@@ -1466,23 +1465,11 @@ test "shape emoji modifier implies emoji presentation" {
         font.embedded.inconsolata,
         .{ .size = .{ .points = 12 } },
     ), .{ .style = .regular, .fallback = false, .size_adjustment = .none });
-    const color = color: {
-        var disco = try font.Discover.init(lib);
-        defer disco.deinit();
-        var disco_it = try disco.discover(alloc, .{
-            .family = "Apple Color Emoji",
-            .size = 12,
-            .monospace = false,
-        });
-        defer disco_it.deinit();
-        var face = (try disco_it.next()).?;
-        errdefer face.deinit();
-        break :color try c.addDeferred(alloc, face, .{
-            .style = .regular,
-            .fallback = true,
-            .size_adjustment = .none,
-        });
-    };
+    const color = try c.add(alloc, try testSystemFace("Apple Color Emoji"), .{
+        .style = .regular,
+        .fallback = true,
+        .size_adjustment = .none,
+    });
     _ = try c.add(alloc, try .init(
         lib,
         font.embedded.emoji_text,
@@ -1658,7 +1645,7 @@ test "shape Devanagari string" {
     // We need a font that supports devanagari for this to work, if we can't
     // find Arial Unicode MS, which is a system font on macOS, we just skip
     // the test.
-    var testdata = testShaperWithDiscoveredFont(
+    var testdata = testShaperWithSystemFont(
         alloc,
         "Arial Unicode MS",
     ) catch return error.SkipZigTest;
@@ -1712,7 +1699,7 @@ test "shape Tai Tham vowels (position differs from advance)" {
     // We need a font that supports Tai Tham for this to work, if we can't find
     // Noto Sans Tai Tham, which is a system font on macOS, we just skip the
     // test.
-    var testdata = testShaperWithDiscoveredFont(
+    var testdata = testShaperWithSystemFont(
         alloc,
         "Noto Sans Tai Tham",
     ) catch return error.SkipZigTest;
@@ -1768,7 +1755,7 @@ test "shape Tai Tham letters (position.y differs from advance)" {
     // We need a font that supports Tai Tham for this to work, if we can't find
     // Noto Sans Tai Tham, which is a system font on macOS, we just skip the
     // test.
-    var testdata = testShaperWithDiscoveredFont(
+    var testdata = testShaperWithSystemFont(
         alloc,
         "Noto Sans Tai Tham",
     ) catch return error.SkipZigTest;
@@ -1828,7 +1815,7 @@ test "shape Javanese ligatures" {
     // We need a font that supports Javanese for this to work, if we can't find
     // Noto Sans Javanese Regular, which is a system font on macOS, we just
     // skip the test.
-    var testdata = testShaperWithDiscoveredFont(
+    var testdata = testShaperWithSystemFont(
         alloc,
         "Noto Sans Javanese",
     ) catch return error.SkipZigTest;
@@ -1889,7 +1876,7 @@ test "shape Chakma vowel sign with ligature (vowel sign renders first)" {
     // We need a font that supports Chakma for this to work, if we can't find
     // Noto Sans Chakma Regular, which is a system font on macOS, we just skip
     // the test.
-    var testdata = testShaperWithDiscoveredFont(
+    var testdata = testShaperWithSystemFont(
         alloc,
         "Noto Sans Chakma",
     ) catch return error.SkipZigTest;
@@ -1956,7 +1943,7 @@ test "shape Bengali ligatures with out of order vowels" {
     // We need a font that supports Bengali for this to work, if we can't find
     // Arial Unicode MS, which is a system font on macOS, we just skip the
     // test.
-    var testdata = testShaperWithDiscoveredFont(
+    var testdata = testShaperWithSystemFont(
         alloc,
         "Arial Unicode MS",
     ) catch return error.SkipZigTest;
@@ -2758,7 +2745,6 @@ fn testGridWithFont(alloc: Allocator, lib: Library, font_req: TestFont) !SharedG
 }
 
 fn testShaperWithFont(alloc: Allocator, font_req: TestFont) !TestShaper {
-    const testEmoji = font.embedded.emoji;
     const testEmojiText = font.embedded.emoji_text;
     const testFont = switch (font_req) {
         .code_new_roman => font.embedded.code_new_roman,
@@ -2786,35 +2772,12 @@ fn testShaperWithFont(alloc: Allocator, font_req: TestFont) !TestShaper {
         .size_adjustment = .none,
     });
 
-    if (font.options.backend != .coretext) {
-        // Coretext doesn't support Noto's format
-        _ = try c.add(alloc, try .init(
-            lib,
-            testEmoji,
-            .{ .size = .{ .points = 12 } },
-        ), .{
-            .style = .regular,
-            .fallback = false,
-            .size_adjustment = .none,
-        });
-    } else {
-        // On CoreText we want to load Apple Emoji, we should have it.
-        var disco = try font.Discover.init(lib);
-        defer disco.deinit();
-        var disco_it = try disco.discover(alloc, .{
-            .family = "Apple Color Emoji",
-            .size = 12,
-            .monospace = false,
-        });
-        defer disco_it.deinit();
-        var face = (try disco_it.next()).?;
-        errdefer face.deinit();
-        _ = try c.addDeferred(alloc, face, .{
-            .style = .regular,
-            .fallback = false,
-            .size_adjustment = .none,
-        });
-    }
+    // CoreText doesn't support Noto's format, so we load Apple Emoji.
+    _ = try c.add(alloc, try testSystemFace("Apple Color Emoji"), .{
+        .style = .regular,
+        .fallback = false,
+        .size_adjustment = .none,
+    });
     _ = try c.add(alloc, try .init(
         lib,
         testEmojiText,
@@ -2844,36 +2807,43 @@ fn testShaperWithFont(alloc: Allocator, font_req: TestFont) !TestShaper {
     };
 }
 
-/// Return a fully initialized shaper by discovering a named font on the system.
-fn testShaperWithDiscoveredFont(alloc: Allocator, font_req: [:0]const u8) !TestShaper {
+/// Load a font installed on the system by its family name. macOS ships fonts for
+/// scripts that no embedded test font covers.
+fn testSystemFace(family: []const u8) !Face {
+    const cf_family = try macos.foundation.String.createWithBytes(family, .utf8, false);
+    defer cf_family.release();
+
+    const attrs = try macos.foundation.MutableDictionary.create(0);
+    defer attrs.release();
+    attrs.setValue(macos.text.FontAttribute.family_name.key(), cf_family);
+
+    const desc = try macos.text.FontDescriptor.createWithAttributes(@ptrCast(attrs));
+    defer desc.release();
+    const ct_font = try macos.text.Font.createWithFontDescriptor(desc, 12);
+    defer ct_font.release();
+
+    var face: Face = try .initFontCopy(ct_font, .{ .size = .{ .points = 12 } });
+    errdefer face.deinit();
+
+    // CoreText substitutes a default font for a family it doesn't have.
+    var buf: [256]u8 = undefined;
+    if (!std.mem.eql(u8, try face.name(&buf), family)) return error.FontNotFound;
+    return face;
+}
+
+/// Return a fully initialized shaper for a named font on the system.
+fn testShaperWithSystemFont(alloc: Allocator, font_req: [:0]const u8) !TestShaper {
     var lib = try Library.init(alloc);
     errdefer lib.deinit();
 
     var c = Collection.init();
     c.load_options = .{ .library = lib };
 
-    // Discover and add our font to the collection.
-    {
-        var disco = try font.Discover.init(lib);
-        defer disco.deinit();
-        var disco_it = try disco.discover(alloc, .{
-            .family = font_req,
-            .size = 12,
-            .monospace = false,
-        });
-        defer disco_it.deinit();
-        var face: font.DeferredFace = (try disco_it.next()) orelse return error.FontNotFound;
-        errdefer face.deinit();
-        _ = try c.add(
-            alloc,
-            try face.load(lib, .{ .size = .{ .points = 12 } }),
-            .{
-                .style = .regular,
-                .fallback = false,
-                .size_adjustment = .none,
-            },
-        );
-    }
+    _ = try c.add(alloc, try testSystemFace(font_req), .{
+        .style = .regular,
+        .fallback = false,
+        .size_adjustment = .none,
+    });
 
     const grid_ptr = try alloc.create(SharedGrid);
     errdefer alloc.destroy(grid_ptr);

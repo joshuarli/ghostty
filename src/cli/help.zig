@@ -43,7 +43,7 @@ pub fn run(alloc: Allocator) !u8 {
         \\All configuration keys are available as command line options.
         \\To specify a configuration key, use the `--<key>=<value>` syntax
         \\where key and value are the same format you'd put into a configuration
-        \\file. For example, `--font-size=12` or `--font-family="Fira Code"`.
+        \\file. For example, `--font-size=12` or `--title="My Terminal"`.
         \\
         \\To see a list of all available configuration options, please see
         \\the `src/config/Config.zig` file. A future update will allow seeing

@@ -8,7 +8,7 @@ artifact=$1
 # The runtime half of usr's host/alpine/packages-desktop.txt, plus ncurses for
 # the terminfo compiler +ssh runs.
 apk add --no-cache -q mesa-egl mesa-dri-gallium wayland-libs-client libxkbcommon \
-    xkeyboard-config fontconfig font-dejavu freetype harfbuzz ncurses xz
+    xkeyboard-config freetype harfbuzz ncurses xz
 
 dir=$(mktemp -d)
 tar -xJf "$artifact" -C "$dir"

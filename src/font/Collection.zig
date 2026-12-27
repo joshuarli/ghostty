@@ -6,13 +6,6 @@
 //! The purpose of a collection is to store a list of fonts by style
 //! and priority order. A collection does not handle searching for font
 //! callbacks, rasterization, etc. For this, see CodepointResolver.
-//!
-//! The collection can contain both loaded and deferred faces. Deferred faces
-//! typically use less memory while still providing some necessary information
-//! such as codepoint support, presentation, etc. This is useful for looking
-//! for fallback fonts as efficiently as possible. For example, when the glyph
-//! "X" is not found, we can quickly search through deferred fonts rather
-//! than loading the font completely.
 const Collection = @This();
 
 const std = @import("std");
@@ -21,7 +14,6 @@ const config = @import("../config.zig");
 const comparison = @import("../datastruct/comparison.zig");
 const font = @import("main.zig");
 const options = font.options;
-const DeferredFace = font.DeferredFace;
 const DesiredSize = font.face.DesiredSize;
 const Face = font.Face;
 const Library = font.Library;
@@ -53,9 +45,8 @@ metrics: ?Metrics = null,
 /// the scale factor for additional fonts added to the collection.
 primary_face_metrics: ?Metrics.FaceMetrics = null,
 
-/// The load options for deferred faces in the face list. If this
-/// is not set, then deferred faces will not be loaded. Attempting to
-/// add a deferred face will result in an error.
+/// The options every face in the collection is sized with. Resizing the
+/// collection and synthesizing styles need them.
 load_options: ?LoadOptions = null,
 
 /// Initialize an empty collection.
@@ -141,47 +132,9 @@ pub fn add(
 
     try list.append(alloc, .{
         .entry = .{
-            .face = .{ .loaded = owned_face },
+            .face = owned_face,
             .fallback = opts.fallback,
-            .scale_factor = .{ .scale = scale_factor },
-        },
-    });
-
-    return .{ .style = opts.style, .idx = @intCast(idx) };
-}
-
-pub const AddDeferredError =
-    Allocator.Error ||
-    error{
-        /// There's no more room in the collection.
-        CollectionFull,
-        /// `load_options` is null, can't do deferred loading.
-        DeferredLoadingUnavailable,
-    };
-
-/// Add a deferred face to the collection.
-///
-/// Returns the index for the added face.
-pub fn addDeferred(
-    self: *Collection,
-    alloc: Allocator,
-    face: DeferredFace,
-    opts: AddOptions,
-) AddDeferredError!Index {
-    const list = self.faces.getPtr(opts.style);
-
-    if (self.load_options == null) return error.DeferredLoadingUnavailable;
-
-    // We have some special indexes so we must never pass those.
-    const idx = list.count();
-    if (idx >= Index.Special.start - 1)
-        return error.CollectionFull;
-
-    try list.append(alloc, .{
-        .entry = .{
-            .face = .{ .deferred = face },
-            .fallback = opts.fallback,
-            .scale_factor = .{ .adjustment = opts.size_adjustment },
+            .scale_factor = scale_factor,
         },
     });
 
@@ -190,11 +143,8 @@ pub fn addDeferred(
 
 /// Return the Face represented by a given Index. The returned pointer
 /// is only valid as long as this collection is not modified.
-///
-/// This will initialize the face if it is deferred and not yet loaded,
-/// which can fail.
-pub fn getFace(self: *Collection, index: Index) !*Face {
-    return try self.getFaceFromEntry(try self.getEntry(index));
+pub fn getFace(self: *Collection, index: Index) EntryError!*Face {
+    return &(try self.getEntry(index)).face;
 }
 
 pub const EntryError = error{
@@ -215,61 +165,9 @@ pub fn getEntry(self: *Collection, index: Index) EntryError!*Entry {
     return list.at(index.idx).getEntry();
 }
 
-/// Get the face from an entry.
-///
-/// This entry must not be an alias.
-fn getFaceFromEntry(
-    self: *Collection,
-    entry: *Entry,
-) !*Face {
-    return switch (entry.face) {
-        .deferred => |*d| deferred: {
-            var opts = self.load_options orelse
-                return error.DeferredLoadingUnavailable;
-
-            // Load the face.
-            var face = try d.load(opts.library, opts.faceOptions());
-            errdefer face.deinit();
-
-            // Calculate the scale factor for this
-            // entry now that we have a loaded face.
-            if (entry.scale_factor == .adjustment) {
-                const factor = self.scaleFactor(
-                    face.getMetrics(),
-                    entry.scale_factor.adjustment,
-                );
-                entry.scale_factor = .{ .scale = factor };
-            }
-
-            // If our scale factor is something other
-            // than 1.0 then we need to resize the face.
-            if (entry.scale_factor.scale != 1.0) {
-                opts.size.points *= @floatCast(entry.scale_factor.scale);
-                try face.setSize(opts.faceOptions());
-            }
-
-            // Deinit the deferred face now that we have
-            // loaded it and are past any possible errors.
-            errdefer comptime unreachable;
-            d.deinit();
-
-            // Set the loaded face on the entry.
-            entry.face = .{ .loaded = face };
-
-            // Return the pointer to it.
-            break :deferred &entry.face.loaded;
-        },
-
-        .loaded => |*f| f,
-    };
-}
-
 /// Return the index of the font in this collection that contains
 /// the given codepoint, style, and presentation. If no font is found,
 /// null is returned.
-///
-/// This does not trigger font loading; deferred fonts can be
-/// searched for codepoints.
 pub fn getIndex(
     self: *const Collection,
     cp: u32,
@@ -290,28 +188,6 @@ pub fn getIndex(
     }
 
     // Not found
-    return null;
-}
-
-pub fn getIndexForCluster(
-    self: *const Collection,
-    cluster: []const u21,
-    style: Style,
-    p_mode: PresentationMode,
-) ?Index {
-    var i: usize = 0;
-    var it = self.faces.get(style).constIterator(0);
-    while (it.next()) |entry_or_alias| {
-        if (entry_or_alias.getConstEntry().hasCluster(cluster, p_mode)) {
-            return .{
-                .style = style,
-                .idx = @intCast(i),
-            };
-        }
-
-        i += 1;
-    }
-
     return null;
 }
 
@@ -366,17 +242,8 @@ pub fn completeStyles(
         // Find our first regular face that has text glyphs.
         var it = list.iterator(0);
         while (it.next()) |entry_or_alias| {
-            // Load our face. If we fail to load it, we just skip it and
-            // continue on to try the next one.
             const entry = entry_or_alias.getEntry();
-            const face = self.getFaceFromEntry(entry) catch |err| {
-                log.warn("error loading regular entry={d} err={}", .{
-                    it.index - 1,
-                    err,
-                });
-
-                continue;
-            };
+            const face = &entry.face;
 
             // We have two conditionals here. The color check is obvious:
             // we want to auto-italicize a normal text font. The second
@@ -413,7 +280,7 @@ pub fn completeStyles(
         };
 
         const synthetic_entry: Entry = .{
-            .face = .{ .loaded = synthetic },
+            .face = synthetic,
             .fallback = false,
         };
         log.info("synthetic italic face created", .{});
@@ -437,7 +304,7 @@ pub fn completeStyles(
         };
 
         const synthetic_entry: Entry = .{
-            .face = .{ .loaded = synthetic },
+            .face = synthetic,
             .fallback = false,
         };
         log.info("synthetic bold face created", .{});
@@ -461,7 +328,7 @@ pub fn completeStyles(
             if (self.syntheticItalic(base_entry)) |synthetic| {
                 log.info("synthetic bold italic face created from bold", .{});
                 const synthetic_entry: Entry = .{
-                    .face = .{ .loaded = synthetic },
+                    .face = synthetic,
                     .fallback = false,
                 };
                 try bold_italic_list.append(alloc, .{ .entry = synthetic_entry });
@@ -476,7 +343,7 @@ pub fn completeStyles(
         if (self.syntheticBold(base_entry)) |synthetic| {
             log.info("synthetic bold italic face created from italic", .{});
             const synthetic_entry: Entry = .{
-                .face = .{ .loaded = synthetic },
+                .face = synthetic,
                 .fallback = false,
             };
             try bold_italic_list.append(alloc, .{ .entry = synthetic_entry });
@@ -494,10 +361,10 @@ fn syntheticBold(self: *Collection, entry: *Entry) !Face {
     if (comptime !@hasDecl(Face, "syntheticBold")) return error.SyntheticBoldUnavailable;
 
     // We require loading options to create a synthetic bold face.
-    const opts = self.load_options orelse return error.DeferredLoadingUnavailable;
+    const opts = self.load_options orelse return error.LoadOptionsUnavailable;
 
     // Try to bold it.
-    const regular = try self.getFaceFromEntry(entry);
+    const regular = &entry.face;
 
     // Inherit size from regular; it may be different than opts.size
     // due to scaling adjustments
@@ -519,10 +386,10 @@ fn syntheticItalic(self: *Collection, entry: *Entry) !Face {
     if (comptime !@hasDecl(Face, "syntheticItalic")) return error.SyntheticItalicUnavailable;
 
     // We require loading options to create a synthetic italic face.
-    const opts = self.load_options orelse return error.DeferredLoadingUnavailable;
+    const opts = self.load_options orelse return error.LoadOptionsUnavailable;
 
     // Try to italicize it.
-    const regular = try self.getFaceFromEntry(entry);
+    const regular = &entry.face;
 
     // Inherit size from regular; it may be different than opts.size
     // due to scaling adjustments
@@ -542,14 +409,12 @@ pub const SetSizeError =
     UpdateMetricsError ||
     error{
         /// `self.load_options` is `null`.
-        DeferredLoadingUnavailable,
+        LoadOptionsUnavailable,
         /// The call to `face.setSize` failed.
         SetSizeFailed,
     };
 
-/// Update the size of all faces in the collection. This will
-/// also update the size in the load options for future deferred
-/// face loading.
+/// Update the size of all faces in the collection.
 ///
 /// This requires load options to be set.
 pub fn setSize(
@@ -557,7 +422,7 @@ pub fn setSize(
     size: DesiredSize,
 ) SetSizeError!void {
     // Get a pointer to our options so we can modify the size.
-    const opts = &(self.load_options orelse return error.DeferredLoadingUnavailable);
+    const opts = &(self.load_options orelse return error.LoadOptionsUnavailable);
     opts.size = size;
 
     const primary_entry = self.getEntry(.{ .idx = 0 }) catch null;
@@ -573,17 +438,15 @@ pub fn setSize(
 
             const entry = entry_or_alias.getEntry();
 
-            if (entry.getLoaded()) |face| {
-                // If this isn't our primary face, we scale
-                // the size appropriately before setting it.
-                //
-                // If we don't have a primary face we also don't.
-                var new_opts = opts.*;
-                if (primary_entry != null and entry != primary_entry) {
-                    new_opts.size.points *= @floatCast(entry.scale_factor.scale);
-                }
-                face.setSize(new_opts.faceOptions()) catch return error.SetSizeFailed;
+            // If this isn't our primary face, we scale
+            // the size appropriately before setting it.
+            //
+            // If we don't have a primary face we also don't.
+            var new_opts = opts.*;
+            if (primary_entry != null and entry != primary_entry) {
+                new_opts.size.points *= @floatCast(entry.scale_factor);
             }
+            entry.face.setSize(new_opts.faceOptions()) catch return error.SetSizeFailed;
         }
     }
 
@@ -719,8 +582,7 @@ pub fn updateMetrics(self: *Collection) UpdateMetricsError!void {
 /// the collection is copied around by value and pointers aren't stable.
 const StyleArray = std.EnumArray(Style, SegmentedList(EntryOrAlias, 0));
 
-/// Load options are used to configure all the details a Collection
-/// needs to load deferred faces.
+/// The size and rasterizer options shared by the faces of a collection.
 pub const LoadOptions = struct {
     /// The library to use for loading faces. This is not owned by
     /// the collection and can be used by multiple collections. When
@@ -750,16 +612,10 @@ pub const LoadOptions = struct {
     }
 };
 
-/// A entry in a collection can be deferred or loaded. A deferred face
-/// is not yet fully loaded and only represents the font descriptor
-/// and usually uses less resources. A loaded face is fully parsed,
-/// ready to rasterize, and usually uses more resources than a
-/// deferred version.
+/// A face in a collection.
 ///
-/// A face can also be a "fallback" variant that is still either
-/// deferred or loaded. Today, there is only one difference between
-/// fallback and non-fallback (or "explicit") faces: the handling
-/// of emoji presentation.
+/// A face can be a "fallback" face. The only difference between fallback and
+/// non-fallback (or "explicit") faces is the handling of emoji presentation.
 ///
 /// For explicit faces, when an explicit emoji presentation is
 /// not requested, we will use any glyph for that codepoint found
@@ -772,68 +628,21 @@ pub const LoadOptions = struct {
 /// font face. Fallback fonts on the other hand are picked as a
 /// last resort, so we should prefer exactness if possible.
 pub const Entry = struct {
-    const AnyFace = union(enum) {
-        /// Not yet loaded.
-        deferred: DeferredFace,
-
-        /// Loaded.
-        loaded: Face,
-    };
-
-    face: AnyFace,
+    face: Face,
 
     /// Whether this face is a fallback face, see
     /// main doc comment on Entry for more info.
     fallback: bool,
 
-    /// Factor to multiply the collection size by for this face, or
-    /// else the size adjustment that should be used to calculate
-    /// once the face is loaded.
+    /// Factor to multiply the collection size by for this face.
     ///
-    /// This is computed when the face is loaded, based on a scale
-    /// factor computed for an adjustment from the primary face to
-    /// this one, which allows fallback fonts to be harmonized with
+    /// This is computed when the face is added, for an adjustment from the
+    /// primary face to this one, which allows fallback fonts to be harmonized with
     /// the primary font by matching one of the metrics between them.
-    scale_factor: union(enum) {
-        adjustment: SizeAdjustment,
-        scale: f64,
-    } = .{ .scale = 1.0 },
+    scale_factor: f64 = 1.0,
 
     pub fn deinit(self: *Entry) void {
-        switch (self.face) {
-            inline .deferred, .loaded => |*v| v.deinit(),
-        }
-    }
-
-    /// If this face is loaded, then this returns the `Face`,
-    /// otherwise returns null.
-    pub fn getLoaded(self: *Entry) ?*Face {
-        return switch (self.face) {
-            .deferred => null,
-            .loaded => |*face| face,
-        };
-    }
-
-    /// True if the entry is deferred.
-    fn isDeferred(self: Entry) bool {
-        return switch (self.face) {
-            .deferred => true,
-            .loaded => false,
-        };
-    }
-
-    pub fn hasCluster(
-        self: Entry,
-        cluster: []const u21,
-        p_mode: PresentationMode,
-    ) bool {
-        var first = true;
-        for (cluster) |cp| {
-            if (cp == 0xFE0E or cp == 0xFE0F or cp == 0x200D) continue;
-            if (!self.hasCodepoint(cp, if (first) p_mode else .{ .any = {} })) return false;
-            first = false;
-        }
-        return !first;
+        self.face.deinit();
     }
 
     /// True if this face satisfies the given codepoint and presentation.
@@ -850,23 +659,15 @@ pub const Entry = struct {
                 // Non-fallback fonts do not.
                 continue :mode .any,
 
-            .explicit => |p| switch (self.face) {
-                .deferred => |v| v.hasCodepoint(cp, p),
-
-                .loaded => |face| explicit: {
-                    const index = face.glyphIndex(cp) orelse break :explicit false;
-                    break :explicit switch (p) {
-                        .text => !face.isColorGlyph(index),
-                        .emoji => face.isColorGlyph(index),
-                    };
-                },
+            .explicit => |p| explicit: {
+                const index = self.face.glyphIndex(cp) orelse break :explicit false;
+                break :explicit switch (p) {
+                    .text => !self.face.isColorGlyph(index),
+                    .emoji => self.face.isColorGlyph(index),
+                };
             },
 
-            .any => switch (self.face) {
-                .deferred => |v| v.hasCodepoint(cp, null),
-
-                .loaded => |face| face.glyphIndex(cp) != null,
-            },
+            .any => self.face.glyphIndex(cp) != null,
         };
     }
 };
@@ -1027,25 +828,6 @@ test "add full" {
     );
 }
 
-test "add deferred without loading options" {
-    const testing = std.testing;
-    const alloc = testing.allocator;
-
-    var c = init();
-    defer c.deinit(alloc);
-
-    try testing.expectError(error.DeferredLoadingUnavailable, c.addDeferred(
-        alloc,
-        // This can be undefined because it should never be accessed.
-        undefined,
-        .{
-            .style = .regular,
-            .fallback = false,
-            .size_adjustment = .none,
-        },
-    ));
-}
-
 test getFace {
     const testing = std.testing;
     const alloc = testing.allocator;
@@ -1194,8 +976,8 @@ test hasCodepoint {
 }
 
 test "hasCodepoint emoji default graphical" {
-    if (options.backend != .fontconfig_freetype and
-        options.backend != .rust_fontconfig_freetype) return error.SkipZigTest;
+    // CoreText doesn't support Noto's format.
+    if (options.backend != .freetype) return error.SkipZigTest;
 
     const testing = std.testing;
     const alloc = testing.allocator;
@@ -1432,7 +1214,7 @@ test "adjusted sizes" {
 
 test "face metrics" {
     try expectFaceMetrics(font.face.freetype_load_flags_default);
-    if (comptime options.backend.hasFreetype()) {
+    if (options.backend == .freetype) {
         try expectFaceMetrics(.{ .light = false });
     }
 }
@@ -1477,7 +1259,7 @@ fn expectFaceMetrics(flags: font.face.FreetypeLoadFlags) !void {
     // values are backend-dependent due to hinting.
     const narrowMetricsExpected = font.Metrics.FaceMetrics{
         .px_per_em = 16.0,
-        .cell_width = if (comptime !options.backend.hasFreetype()) 7.3828125 else if (flags.light) 7.0 else 8.0,
+        .cell_width = if (options.backend != .freetype) 7.3828125 else if (flags.light) 7.0 else 8.0,
         .ascent = 12.3046875,
         .descent = -3.6953125,
         .line_gap = 0.0,
@@ -1487,11 +1269,11 @@ fn expectFaceMetrics(flags: font.face.FreetypeLoadFlags) !void {
         .strikethrough_thickness = 1.234375,
         .cap_height = 9.84375,
         .ex_height = 7.3828125,
-        .ascii_height = if (options.backend.hasFreetype()) 18.0625 else 16.0,
+        .ascii_height = if (options.backend == .freetype) 18.0625 else 16.0,
     };
     const wideMetricsExpected = font.Metrics.FaceMetrics{
         .px_per_em = 16.0,
-        .cell_width = if (options.backend.hasFreetype()) 10.0 else 9.6,
+        .cell_width = if (options.backend == .freetype) 10.0 else 9.6,
         .ascent = 14.72,
         .descent = -3.52,
         .line_gap = 1.6,
@@ -1501,7 +1283,7 @@ fn expectFaceMetrics(flags: font.face.FreetypeLoadFlags) !void {
         .strikethrough_thickness = 0.8,
         .cap_height = 11.36,
         .ex_height = 8.48,
-        .ascii_height = if (comptime !options.backend.hasFreetype()) 15.472000000000001 else if (flags.light) 15.5 else 16.0,
+        .ascii_height = if (options.backend != .freetype) 15.472000000000001 else if (flags.light) 15.5 else 16.0,
     };
 
     inline for (

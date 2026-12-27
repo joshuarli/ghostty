@@ -3,7 +3,6 @@ const builtin = @import("builtin");
 const assert = @import("../../quirks.zig").inlineAssert;
 const Allocator = std.mem.Allocator;
 const macos = @import("macos");
-const harfbuzz = @import("harfbuzz");
 const font = @import("../main.zig");
 const opentype = @import("../opentype.zig");
 const quirks = @import("../../quirks.zig");
@@ -13,10 +12,6 @@ const log = std.log.scoped(.font_face);
 pub const Face = struct {
     /// Our font face
     font: *macos.text.Font,
-
-    /// Harfbuzz font corresponding to this face. We only use this
-    /// if we're using Harfbuzz.
-    hb_font: if (harfbuzz_shaper) harfbuzz.Font else void,
 
     /// Set quirks.disableDefaultFontFeatures
     quirks_disable_default_font_features: bool = false,
@@ -33,10 +28,6 @@ pub const Face = struct {
 
     /// The current size this font is set to.
     size: font.face.DesiredSize,
-
-    /// True if our build is using Harfbuzz. If we're not, we can avoid
-    /// some Harfbuzz-specific code paths.
-    const harfbuzz_shaper = font.options.backend.hasHarfbuzz();
 
     /// The matrix applied to a regular font to auto-italicize it.
     pub const italic_skew = macos.graphics.AffineTransform{
@@ -70,9 +61,7 @@ pub const Face = struct {
     }
 
     /// Initialize a CoreText-based face from another initialized font face
-    /// but with a new size. This is often how CoreText fonts are initialized
-    /// because the font is loaded at a default size during discovery, and then
-    /// adjusted to the final size for final load.
+    /// but with a new size.
     pub fn initFontCopy(base: *macos.text.Font, opts: font.face.Options) !Face {
         // Create a copy. The copyWithAttributes docs say the size is in points,
         // but we need to scale the points by the DPI and to do that we use our
@@ -92,14 +81,6 @@ pub const Face = struct {
     pub fn initFont(ct_font: *macos.text.Font, opts: font.face.Options) !Face {
         const traits = ct_font.getSymbolicTraits();
 
-        var hb_font = if (comptime harfbuzz_shaper) font: {
-            var hb_font = try harfbuzz.coretext.createFont(ct_font);
-            const pixels: opentype.sfnt.F26Dot6 = .from(opts.size.pixels());
-            hb_font.setScale(@bitCast(pixels), @bitCast(pixels));
-            break :font hb_font;
-        } else {};
-        errdefer if (comptime harfbuzz_shaper) hb_font.destroy();
-
         const color: ?ColorState = if (traits.color_glyphs)
             try .init(ct_font)
         else
@@ -108,7 +89,6 @@ pub const Face = struct {
 
         var result: Face = .{
             .font = ct_font,
-            .hb_font = hb_font,
             .color = color,
             .size = opts.size,
         };
@@ -164,7 +144,6 @@ pub const Face = struct {
 
     pub fn deinit(self: *Face) void {
         self.font.release();
-        if (comptime harfbuzz_shaper) self.hb_font.destroy();
         if (self.color) |v| v.deinit();
         self.* = undefined;
     }

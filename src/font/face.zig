@@ -7,17 +7,8 @@ const coretext = @import("face/coretext.zig");
 
 /// Face implementation for the compile options.
 pub const Face = switch (options.backend) {
-    .freetype,
-    .fontconfig_freetype,
-    .rust_fontconfig_freetype,
-    .coretext_freetype,
-    => freetype.Face,
-
-    .coretext,
-    .coretext_harfbuzz,
-    .coretext_noshape,
-    => coretext.Face,
-
+    .freetype => freetype.Face,
+    .coretext => coretext.Face,
 };
 
 /// If a DPI can't be calculated, this DPI is used. This is probably
@@ -27,7 +18,7 @@ pub const default_dpi = if (builtin.target.os.tag == .macos) 72 else 96;
 
 /// These are the flags to customize how freetype loads fonts. This is
 /// only non-void if the freetype backend is enabled.
-pub const FreetypeLoadFlags = if (options.backend.hasFreetype())
+pub const FreetypeLoadFlags = if (options.backend == .freetype)
     config.FreetypeLoadFlags
 else
     void;

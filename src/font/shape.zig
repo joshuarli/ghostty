@@ -5,7 +5,6 @@ const feature = @import("shaper/feature.zig");
 const configpkg = @import("../config.zig");
 const terminal = @import("../terminal/main.zig");
 const SharedGrid = @import("main.zig").SharedGrid;
-pub const noop = @import("shaper/noop.zig");
 pub const harfbuzz = @import("shaper/harfbuzz.zig");
 pub const coretext = @import("shaper/coretext.zig");
 pub const Cache = @import("shaper/Cache.zig");
@@ -17,20 +16,8 @@ pub const default_features = feature.default_features;
 
 /// Shaper implementation for our compile options.
 pub const Shaper = switch (options.backend) {
-    .freetype,
-    .fontconfig_freetype,
-    .rust_fontconfig_freetype,
-    .coretext_freetype,
-    .coretext_harfbuzz,
-    => harfbuzz.Shaper,
-
-    // Note that coretext_freetype cannot use the coretext
-    // shaper because the coretext shaper requests CoreText
-    // font faces.
+    .freetype => harfbuzz.Shaper,
     .coretext => coretext.Shaper,
-
-    .coretext_noshape => noop.Shaper,
-
 };
 
 /// A cell is a single glyph within a terminal that should be rendered
@@ -95,7 +82,4 @@ test {
     _ = Cache;
     _ = Shaper;
     _ = run;
-
-    // Always test noop
-    _ = noop;
 }

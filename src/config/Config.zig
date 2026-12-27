@@ -107,6 +107,7 @@ pub const compatibility = std.StaticStringMap(
 pub const removed: std.StaticStringMap([:0]const u8) = .initComptime(blk: {
     const history = "removed: this terminal keeps no history. Delete this line and use tmux for scrollback";
     const search = "removed: this terminal has no search. Delete this line and use tmux copy mode";
+    const font = "removed: the font is built in. Delete this line";
     break :blk .{
         .{ "scrollback-limit", history },
         .{ "scrollback-limit-bytes", history },
@@ -116,6 +117,19 @@ pub const removed: std.StaticStringMap([:0]const u8) = .initComptime(blk: {
         .{ "search-background", search },
         .{ "search-selected-foreground", search },
         .{ "search-selected-background", search },
+        .{ "font-family", font },
+        .{ "font-family-bold", font },
+        .{ "font-family-italic", font },
+        .{ "font-family-bold-italic", font },
+        .{ "font-style", font },
+        .{ "font-style-bold", font },
+        .{ "font-style-italic", font },
+        .{ "font-style-bold-italic", font },
+        .{ "font-variation", font },
+        .{ "font-variation-bold", font },
+        .{ "font-variation-italic", font },
+        .{ "font-variation-bold-italic", font },
+        .{ "font-codepoint-map", font },
     };
 });
 
@@ -139,81 +153,10 @@ pub const removed: std.StaticStringMap([:0]const u8) = .initComptime(blk: {
 /// Available since 1.3.0.
 language: ?[:0]const u8 = null,
 
-/// The font families to use.
+/// Control whether Ghostty should synthesize bold, italic and bold italic text.
+/// The built-in font has a single weight.
 ///
-/// You can generate the list of valid values using the CLI:
-///
-///     ghostty +list-fonts
-///
-/// This configuration can be repeated multiple times to specify preferred
-/// fallback fonts when the requested codepoint is not available in the primary
-/// font. This is particularly useful for multiple languages, symbolic fonts,
-/// etc.
-///
-/// Notes on emoji specifically: On macOS, Ghostty by default will always use
-/// Apple Color Emoji and on Linux will always use Noto Emoji. You can
-/// override this behavior by specifying a font family here that contains
-/// emoji glyphs.
-///
-/// The specific styles (bold, italic, bold italic) do not need to be
-/// explicitly set. If a style is not set, then the regular style (font-family)
-/// will be searched for stylistic variants. If a stylistic variant is not
-/// found, Ghostty will use the regular style. This prevents falling back to a
-/// different font family just to get a style such as bold. This also applies
-/// if you explicitly specify a font family for a style. For example, if you
-/// set `font-family-bold = FooBar` and "FooBar" cannot be found, Ghostty will
-/// use whatever font is set for `font-family` for the bold style.
-///
-/// Finally, some styles may be synthesized if they are not supported.
-/// For example, if a font does not have an italic style and no alternative
-/// italic font is specified, Ghostty will synthesize an italic style by
-/// applying a slant to the regular style. If you want to disable these
-/// synthesized styles then you can use the `font-style` configurations
-/// as documented below.
-///
-/// You can disable styles completely by using the `font-style` set of
-/// configurations. See the documentation for `font-style` for more information.
-///
-/// If you want to overwrite a previous set value rather than append a fallback,
-/// specify the value as `""` (empty string) to reset the list and then set the
-/// new values. For example:
-///
-///     font-family = ""
-///     font-family = "My Favorite Font"
-///
-/// Setting any of these as CLI arguments will automatically clear the
-/// values set in configuration files so you don't need to specify
-/// `--font-family=""` before setting a new value. You only need to specify
-/// this within config files if you want to clear previously set values in
-/// configuration files or on the CLI if you want to clear values set on the
-/// CLI.
-@"font-family": RepeatableString = .{},
-@"font-family-bold": RepeatableString = .{},
-@"font-family-italic": RepeatableString = .{},
-@"font-family-bold-italic": RepeatableString = .{},
-
-/// The named font style to use for each of the requested terminal font styles.
-/// This looks up the style based on the font style string advertised by the
-/// font itself. For example, "Iosevka Heavy" has a style of "Heavy".
-///
-/// You can also use these fields to completely disable a font style. If you set
-/// the value of the configuration below to literal `false` then that font style
-/// will be disabled. If the running program in the terminal requests a disabled
-/// font style, the regular font style will be used instead.
-///
-/// These are only valid if its corresponding font-family is also specified. If
-/// no font-family is specified, then the font-style is ignored unless you're
-/// disabling the font style.
-@"font-style": FontStyle = .{ .default = {} },
-@"font-style-bold": FontStyle = .{ .default = {} },
-@"font-style-italic": FontStyle = .{ .default = {} },
-@"font-style-bold-italic": FontStyle = .{ .default = {} },
-
-/// Control whether Ghostty should synthesize a style if the requested style is
-/// not available in the specified font-family.
-///
-/// Ghostty can synthesize bold, italic, and bold italic styles if the font
-/// does not have a specific style. For bold, this is done by drawing an
+/// For bold, this is done by drawing an
 /// outline around the glyph of varying thickness. For italic, this is done by
 /// applying a slant to the glyph. For bold italic, both of these are applied.
 ///
@@ -287,47 +230,6 @@ language: ?[:0]const u8 = null,
     .macos => 16,
     else => 12,
 },
-
-/// A repeatable configuration to set one or more font variations values for
-/// a variable font. A variable font is a single font, usually with a filename
-/// ending in `-VF.ttf` or `-VF.otf` that contains one or more configurable axes
-/// for things such as weight, slant, etc. Not all fonts support variations;
-/// only fonts that explicitly state they are variable fonts will work.
-///
-/// The format of this is `id=value` where `id` is the axis identifier. An axis
-/// identifier is always a 4 character string, such as `wght`. To get the list
-/// of supported axes, look at your font documentation or use a font inspection
-/// tool.
-///
-/// Invalid ids and values are usually ignored. For example, if a font only
-/// supports weights from 100 to 700, setting `wght=800` will do nothing (it
-/// will not be clamped to 700). You must consult your font's documentation to
-/// see what values are supported.
-///
-/// Common axes are: `wght` (weight), `slnt` (slant), `ital` (italic), `opsz`
-/// (optical size), `wdth` (width), `GRAD` (gradient), etc.
-@"font-variation": RepeatableFontVariation = .{},
-@"font-variation-bold": RepeatableFontVariation = .{},
-@"font-variation-italic": RepeatableFontVariation = .{},
-@"font-variation-bold-italic": RepeatableFontVariation = .{},
-
-/// Force one or a range of Unicode codepoints to map to a specific named font.
-/// This is useful if you want to support special symbols or if you want to use
-/// specific glyphs that render better for your specific font.
-///
-/// The syntax is `codepoint=fontname` where `codepoint` is either a single
-/// codepoint or a range. Codepoints must be specified as full Unicode
-/// hex values, such as `U+ABCD`. Codepoints ranges are specified as
-/// `U+ABCD-U+DEFG`. You can specify multiple ranges for the same font separated
-/// by commas, such as `U+ABCD-U+DEFG,U+1234-U+5678=fontname`. The font name is
-/// the same value as you would use for `font-family`.
-///
-/// This configuration can be repeated multiple times to specify multiple
-/// codepoint mappings.
-///
-/// Changing this configuration at runtime will only affect new terminals,
-/// i.e. new windows, tabs, etc.
-@"font-codepoint-map": RepeatableCodepointMap = .{},
 
 /// Map specific Unicode codepoints to replacement values when copying text
 /// to clipboard.
@@ -4416,20 +4318,6 @@ pub fn loadCliArgs(self: *Config, alloc_gpa: Allocator) !void {
     // can replay if we are discarding the default files.
     const replay_len_start = self._replay_steps.items.len;
 
-    // font-family settings set via the CLI overwrite any prior values
-    // rather than append. This avoids a UX oddity where you have to
-    // specify `font-family=""` to clear the font families.
-    const fields = &[_][]const u8{
-        "font-family",
-        "font-family-bold",
-        "font-family-italic",
-        "font-family-bold-italic",
-    };
-    inline for (fields) |field| @field(self, field).overwrite_next = true;
-    defer {
-        inline for (fields) |field| @field(self, field).overwrite_next = false;
-    }
-
     // Initialize our CLI iterator.
     var iter = try cli.args.argsIterator(alloc_gpa, global.args());
     defer iter.deinit();
@@ -4817,23 +4705,6 @@ pub fn finalize(self: *Config) !void {
     // Used for a variety of defaults. See the function docs as well the
     // specific variable use sites for more details.
     const probable_cli = probableCliEnvironment();
-
-    // If we have a font-family set and don't set the others, default
-    // the others to the font family. This way, if someone does
-    // --font-family=foo, then we try to get the stylized versions of
-    // "foo" as well.
-    if (self.@"font-family".count() > 0) {
-        const fields = &[_][]const u8{
-            "font-family-bold",
-            "font-family-italic",
-            "font-family-bold-italic",
-        };
-        inline for (fields) |field| {
-            if (@field(self, field).count() == 0) {
-                @field(self, field) = try self.@"font-family".clone(alloc);
-            }
-        }
-    }
 
     // Prevent setting TERM to an empty string
     if (self.term.len == 0) {
@@ -6218,11 +6089,6 @@ pub const RepeatableString = struct {
     // Allocator for the list is the arena for the parent config.
     list: std.ArrayList([:0]const u8) = .empty,
 
-    // If true, then the next value will clear the list and start over
-    // rather than append. This is a bit of a hack but is here to make
-    // the font-family set of configurations work with CLI parsing.
-    overwrite_next: bool = false,
-
     pub fn parseCLI(self: *Self, alloc: Allocator, input: ?[]const u8) !void {
         const value = input orelse return error.ValueRequired;
 
@@ -6230,12 +6096,6 @@ pub const RepeatableString = struct {
         if (value.len == 0) {
             self.list.clearRetainingCapacity();
             return;
-        }
-
-        // If we're overwriting then we clear before appending
-        if (self.overwrite_next) {
-            self.list.clearRetainingCapacity();
-            self.overwrite_next = false;
         }
 
         const copy = try alloc.dupeSentinel(u8, value, 0);
@@ -6302,24 +6162,6 @@ pub const RepeatableString = struct {
 
         try list.parseCLI(alloc, "");
         try testing.expectEqual(@as(usize, 0), list.list.items.len);
-    }
-
-    test "parseCLI overwrite" {
-        const testing = std.testing;
-        var arena = ArenaAllocator.init(testing.allocator);
-        defer arena.deinit();
-        const alloc = arena.allocator();
-
-        var list: Self = .{};
-        try list.parseCLI(alloc, "A");
-
-        // Set our overwrite flag
-        list.overwrite_next = true;
-
-        try list.parseCLI(alloc, "B");
-        try testing.expectEqual(@as(usize, 1), list.list.items.len);
-        try list.parseCLI(alloc, "C");
-        try testing.expectEqual(@as(usize, 2), list.list.items.len);
     }
 
     test "formatConfig empty" {
@@ -6517,120 +6359,6 @@ pub const SelectionWordChars = struct {
 /// behavior almost exactly:
 ///
 /// https://developer.mozilla.org/en-US/docs/Web/CSS/font-variation-settings
-pub const RepeatableFontVariation = struct {
-    const Self = @This();
-
-    // Allocator for the list is the arena for the parent config.
-    list: std.ArrayList(fontpkg.face.Variation) = .empty,
-
-    pub fn parseCLI(self: *Self, alloc: Allocator, input_: ?[]const u8) !void {
-        const input = input_ orelse return error.ValueRequired;
-        const eql_idx = std.mem.indexOf(u8, input, "=") orelse return error.InvalidValue;
-        const whitespace = " \t";
-        const key = std.mem.trim(u8, input[0..eql_idx], whitespace);
-        const value = std.mem.trim(u8, input[eql_idx + 1 ..], whitespace);
-        if (key.len != 4) return error.InvalidValue;
-        try self.list.append(alloc, .{
-            .id = fontpkg.face.Variation.Id.init(@ptrCast(key.ptr)),
-            .value = std.fmt.parseFloat(f64, value) catch return error.InvalidValue,
-        });
-    }
-
-    /// Deep copy of the struct. Required by Config.
-    pub fn clone(self: *const Self, alloc: Allocator) Allocator.Error!Self {
-        return .{
-            .list = try self.list.clone(alloc),
-        };
-    }
-
-    /// Compare if two of our value are requal. Required by Config.
-    pub fn equal(self: Self, other: Self) bool {
-        const itemsA = self.list.items;
-        const itemsB = other.list.items;
-        if (itemsA.len != itemsB.len) return false;
-        for (itemsA, itemsB) |a, b| {
-            if (!std.meta.eql(a, b)) return false;
-        } else return true;
-    }
-
-    /// Used by Formatter
-    pub fn formatEntry(
-        self: Self,
-        formatter: anytype,
-    ) !void {
-        if (self.list.items.len == 0) {
-            try formatter.formatEntry(void, {});
-            return;
-        }
-
-        var buf: [128]u8 = undefined;
-        for (self.list.items) |value| {
-            const str = std.mem.print(&buf, "{s}={d}", .{
-                value.id.str(),
-                value.value,
-            }) catch return error.OutOfMemory;
-            try formatter.formatEntry([]const u8, str);
-        }
-    }
-
-    test "parseCLI" {
-        const testing = std.testing;
-        var arena = ArenaAllocator.init(testing.allocator);
-        defer arena.deinit();
-        const alloc = arena.allocator();
-
-        var list: Self = .{};
-        try list.parseCLI(alloc, "wght=200");
-        try list.parseCLI(alloc, "slnt=-15");
-
-        try testing.expectEqual(@as(usize, 2), list.list.items.len);
-        try testing.expectEqual(fontpkg.face.Variation{
-            .id = fontpkg.face.Variation.Id.init("wght"),
-            .value = 200,
-        }, list.list.items[0]);
-        try testing.expectEqual(fontpkg.face.Variation{
-            .id = fontpkg.face.Variation.Id.init("slnt"),
-            .value = -15,
-        }, list.list.items[1]);
-    }
-
-    test "parseCLI with whitespace" {
-        const testing = std.testing;
-        var arena = ArenaAllocator.init(testing.allocator);
-        defer arena.deinit();
-        const alloc = arena.allocator();
-
-        var list: Self = .{};
-        try list.parseCLI(alloc, "wght =200");
-        try list.parseCLI(alloc, "slnt= -15");
-
-        try testing.expectEqual(@as(usize, 2), list.list.items.len);
-        try testing.expectEqual(fontpkg.face.Variation{
-            .id = fontpkg.face.Variation.Id.init("wght"),
-            .value = 200,
-        }, list.list.items[0]);
-        try testing.expectEqual(fontpkg.face.Variation{
-            .id = fontpkg.face.Variation.Id.init("slnt"),
-            .value = -15,
-        }, list.list.items[1]);
-    }
-
-    test "formatConfig single" {
-        const testing = std.testing;
-        var buf: std.Io.Writer.Allocating = .init(testing.allocator);
-        defer buf.deinit();
-
-        var arena = ArenaAllocator.init(testing.allocator);
-        defer arena.deinit();
-        const alloc = arena.allocator();
-
-        var list: Self = .{};
-        try list.parseCLI(alloc, "wght = 200");
-        try list.formatEntry(formatterpkg.entryFormatter("a", &buf.writer));
-        try std.testing.expectEqualSlices(u8, "a = wght=200\n", buf.written());
-    }
-};
-
 /// Returns true if the given key event would trigger a keybinding
 /// if it were to be processed. This is useful for determining if
 /// a key event should be sent to the terminal or not.
@@ -8142,275 +7870,6 @@ pub const Keybinds = struct {
 };
 
 /// See "font-codepoint-map" for documentation.
-pub const RepeatableCodepointMap = struct {
-    const Self = @This();
-
-    map: fontpkg.CodepointMap = .{},
-
-    pub fn parseCLI(self: *Self, alloc: Allocator, input_: ?[]const u8) !void {
-        const input = input_ orelse return error.ValueRequired;
-        const eql_idx = std.mem.indexOf(u8, input, "=") orelse return error.InvalidValue;
-        const whitespace = " \t";
-        const key = std.mem.trim(u8, input[0..eql_idx], whitespace);
-        const value = std.mem.trim(u8, input[eql_idx + 1 ..], whitespace);
-        const valueZ = try alloc.dupeSentinel(u8, value, 0);
-
-        var p: UnicodeRangeParser = .{ .input = key };
-        while (try p.next()) |range| {
-            try self.map.add(alloc, .{
-                .range = range,
-                .descriptor = .{
-                    .family = valueZ,
-                    .monospace = false, // we allow any font
-                },
-            });
-        }
-    }
-
-    /// Deep copy of the struct. Required by Config.
-    pub fn clone(self: *const Self, alloc: Allocator) Allocator.Error!Self {
-        return .{ .map = try self.map.clone(alloc) };
-    }
-
-    /// Compare if two of our value are equal. Required by Config.
-    pub fn equal(self: Self, other: Self) bool {
-        const itemsA = self.map.list.slice();
-        const itemsB = other.map.list.slice();
-        if (itemsA.len != itemsB.len) return false;
-        for (0..itemsA.len) |i| {
-            const a = itemsA.get(i);
-            const b = itemsB.get(i);
-            if (!std.meta.eql(a, b)) return false;
-        } else return true;
-    }
-
-    /// Used by Formatter
-    pub fn formatEntry(
-        self: Self,
-        formatter: anytype,
-    ) !void {
-        if (self.map.list.len == 0) {
-            try formatter.formatEntry(void, {});
-            return;
-        }
-
-        var buf: [1024]u8 = undefined;
-        const ranges = self.map.list.items(.range);
-        const descriptors = self.map.list.items(.descriptor);
-        for (ranges, descriptors) |range, descriptor| {
-            if (range[0] == range[1]) {
-                try formatter.formatEntry(
-                    []const u8,
-                    std.mem.print(
-                        &buf,
-                        "U+{X:0>4}={s}",
-                        .{
-                            range[0],
-                            descriptor.family orelse "",
-                        },
-                    ) catch return error.OutOfMemory,
-                );
-            } else {
-                try formatter.formatEntry(
-                    []const u8,
-                    std.mem.print(
-                        &buf,
-                        "U+{X:0>4}-U+{X:0>4}={s}",
-                        .{
-                            range[0],
-                            range[1],
-                            descriptor.family orelse "",
-                        },
-                    ) catch return error.OutOfMemory,
-                );
-            }
-        }
-    }
-
-    /// Parses the list of Unicode codepoint ranges. Valid syntax:
-    ///
-    ///   "" (empty returns null)
-    ///   U+1234
-    ///   U+1234-5678
-    ///   U+1234,U+5678
-    ///   U+1234-5678,U+5678
-    ///   U+1234,U+5678-U+9ABC
-    ///
-    /// etc.
-    const UnicodeRangeParser = struct {
-        input: []const u8,
-        i: usize = 0,
-
-        pub fn next(self: *UnicodeRangeParser) !?[2]u21 {
-            // Once we're EOF then we're done without an error.
-            if (self.eof()) return null;
-
-            // One codepoint no matter what
-            const start = try self.parseCodepoint();
-            if (self.eof()) return .{ start, start };
-
-            // We're allowed to have any whitespace here
-            self.consumeWhitespace();
-
-            // Otherwise we expect either a range or a comma
-            switch (self.input[self.i]) {
-                // Comma means we have another codepoint but in a different
-                // range so we return our current codepoint.
-                ',' => {
-                    self.advance();
-                    self.consumeWhitespace();
-                    if (self.eof()) return error.InvalidValue;
-                    return .{ start, start };
-                },
-
-                // Hyphen means we have a range.
-                '-' => {
-                    self.advance();
-                    self.consumeWhitespace();
-                    if (self.eof()) return error.InvalidValue;
-                    const end = try self.parseCodepoint();
-                    self.consumeWhitespace();
-                    if (!self.eof() and self.input[self.i] != ',') return error.InvalidValue;
-                    self.advance();
-                    self.consumeWhitespace();
-                    if (start > end) return error.InvalidValue;
-                    return .{ start, end };
-                },
-
-                else => return error.InvalidValue,
-            }
-        }
-
-        fn consumeWhitespace(self: *UnicodeRangeParser) void {
-            while (!self.eof()) {
-                switch (self.input[self.i]) {
-                    ' ', '\t' => self.advance(),
-                    else => return,
-                }
-            }
-        }
-
-        fn parseCodepoint(self: *UnicodeRangeParser) !u21 {
-            if (self.input[self.i] != 'U') return error.InvalidValue;
-            self.advance();
-            if (self.eof()) return error.InvalidValue;
-            if (self.input[self.i] != '+') return error.InvalidValue;
-            self.advance();
-            if (self.eof()) return error.InvalidValue;
-
-            const start_i = self.i;
-            while (true) {
-                const current = self.input[self.i];
-                const is_hex = (current >= '0' and current <= '9') or
-                    (current >= 'A' and current <= 'F') or
-                    (current >= 'a' and current <= 'f');
-                if (!is_hex) break;
-
-                // Advance but break on EOF
-                self.advance();
-                if (self.eof()) break;
-            }
-
-            // If we didn't consume a single character, we have an error.
-            if (start_i == self.i) return error.InvalidValue;
-
-            return std.fmt.parseInt(u21, self.input[start_i..self.i], 16) catch
-                return error.InvalidValue;
-        }
-
-        fn advance(self: *UnicodeRangeParser) void {
-            self.i += 1;
-        }
-
-        fn eof(self: *const UnicodeRangeParser) bool {
-            return self.i >= self.input.len;
-        }
-    };
-
-    test "parseCLI" {
-        const testing = std.testing;
-        var arena = ArenaAllocator.init(testing.allocator);
-        defer arena.deinit();
-        const alloc = arena.allocator();
-
-        var list: Self = .{};
-        try list.parseCLI(alloc, "U+ABCD=Comic Sans");
-        try list.parseCLI(alloc, "U+0001 - U+0005=Verdana");
-        try list.parseCLI(alloc, "U+0006-U+0009, U+ABCD=Courier");
-
-        try testing.expectEqual(@as(usize, 4), list.map.list.len);
-        {
-            const entry = list.map.list.get(0);
-            try testing.expectEqual([2]u21{ 0xABCD, 0xABCD }, entry.range);
-            try testing.expectEqualStrings("Comic Sans", entry.descriptor.family.?);
-        }
-        {
-            const entry = list.map.list.get(1);
-            try testing.expectEqual([2]u21{ 1, 5 }, entry.range);
-            try testing.expectEqualStrings("Verdana", entry.descriptor.family.?);
-        }
-        {
-            const entry = list.map.list.get(2);
-            try testing.expectEqual([2]u21{ 6, 9 }, entry.range);
-            try testing.expectEqualStrings("Courier", entry.descriptor.family.?);
-        }
-        {
-            const entry = list.map.list.get(3);
-            try testing.expectEqual([2]u21{ 0xABCD, 0xABCD }, entry.range);
-            try testing.expectEqualStrings("Courier", entry.descriptor.family.?);
-        }
-    }
-
-    test "formatConfig single" {
-        const testing = std.testing;
-        var buf: std.Io.Writer.Allocating = .init(testing.allocator);
-        defer buf.deinit();
-
-        var arena = ArenaAllocator.init(testing.allocator);
-        defer arena.deinit();
-        const alloc = arena.allocator();
-
-        var list: Self = .{};
-        try list.parseCLI(alloc, "U+ABCD=Comic Sans");
-        try list.formatEntry(formatterpkg.entryFormatter("a", &buf.writer));
-        try std.testing.expectEqualSlices(u8, "a = U+ABCD=Comic Sans\n", buf.written());
-    }
-
-    test "formatConfig range" {
-        const testing = std.testing;
-        var buf: std.Io.Writer.Allocating = .init(testing.allocator);
-        defer buf.deinit();
-
-        var arena = ArenaAllocator.init(testing.allocator);
-        defer arena.deinit();
-        const alloc = arena.allocator();
-
-        var list: Self = .{};
-        try list.parseCLI(alloc, "U+0001 - U+0005=Verdana");
-        try list.formatEntry(formatterpkg.entryFormatter("a", &buf.writer));
-        try std.testing.expectEqualSlices(u8, "a = U+0001-U+0005=Verdana\n", buf.written());
-    }
-
-    test "formatConfig multiple" {
-        const testing = std.testing;
-        var buf: std.Io.Writer.Allocating = .init(testing.allocator);
-        defer buf.deinit();
-
-        var arena = ArenaAllocator.init(testing.allocator);
-        defer arena.deinit();
-        const alloc = arena.allocator();
-
-        var list: Self = .{};
-        try list.parseCLI(alloc, "U+0006-U+0009, U+ABCD=Courier");
-        try list.formatEntry(formatterpkg.entryFormatter("a", &buf.writer));
-        try std.testing.expectEqualSlices(u8,
-            \\a = U+0006-U+0009=Courier
-            \\a = U+ABCD=Courier
-            \\
-        , buf.written());
-    }
-};
-
 /// See "clipboard-codepoint-map" for documentation.
 pub const RepeatableClipboardCodepointMap = struct {
     const Self = @This();
@@ -8516,8 +7975,95 @@ pub const RepeatableClipboardCodepointMap = struct {
         }
     }
 
-    /// Reuse the same UnicodeRangeParser from RepeatableCodepointMap
-    const UnicodeRangeParser = RepeatableCodepointMap.UnicodeRangeParser;
+    const UnicodeRangeParser = struct {
+        input: []const u8,
+        i: usize = 0,
+
+        pub fn next(self: *UnicodeRangeParser) !?[2]u21 {
+            // Once we're EOF then we're done without an error.
+            if (self.eof()) return null;
+
+            // One codepoint no matter what
+            const start = try self.parseCodepoint();
+            if (self.eof()) return .{ start, start };
+
+            // We're allowed to have any whitespace here
+            self.consumeWhitespace();
+
+            // Otherwise we expect either a range or a comma
+            switch (self.input[self.i]) {
+                // Comma means we have another codepoint but in a different
+                // range so we return our current codepoint.
+                ',' => {
+                    self.advance();
+                    self.consumeWhitespace();
+                    if (self.eof()) return error.InvalidValue;
+                    return .{ start, start };
+                },
+
+                // Hyphen means we have a range.
+                '-' => {
+                    self.advance();
+                    self.consumeWhitespace();
+                    if (self.eof()) return error.InvalidValue;
+                    const end = try self.parseCodepoint();
+                    self.consumeWhitespace();
+                    if (!self.eof() and self.input[self.i] != ',') return error.InvalidValue;
+                    self.advance();
+                    self.consumeWhitespace();
+                    if (start > end) return error.InvalidValue;
+                    return .{ start, end };
+                },
+
+                else => return error.InvalidValue,
+            }
+        }
+
+        fn consumeWhitespace(self: *UnicodeRangeParser) void {
+            while (!self.eof()) {
+                switch (self.input[self.i]) {
+                    ' ', '\t' => self.advance(),
+                    else => return,
+                }
+            }
+        }
+
+        fn parseCodepoint(self: *UnicodeRangeParser) !u21 {
+            if (self.input[self.i] != 'U') return error.InvalidValue;
+            self.advance();
+            if (self.eof()) return error.InvalidValue;
+            if (self.input[self.i] != '+') return error.InvalidValue;
+            self.advance();
+            if (self.eof()) return error.InvalidValue;
+
+            const start_i = self.i;
+            while (true) {
+                const current = self.input[self.i];
+                const is_hex = (current >= '0' and current <= '9') or
+                    (current >= 'A' and current <= 'F') or
+                    (current >= 'a' and current <= 'f');
+                if (!is_hex) break;
+
+                // Advance but break on EOF
+                self.advance();
+                if (self.eof()) break;
+            }
+
+            // If we didn't consume a single character, we have an error.
+            if (start_i == self.i) return error.InvalidValue;
+
+            return std.fmt.parseInt(u21, self.input[start_i..self.i], 16) catch
+                return error.InvalidValue;
+        }
+
+        fn advance(self: *UnicodeRangeParser) void {
+            self.i += 1;
+        }
+
+        fn eof(self: *const UnicodeRangeParser) bool {
+            return self.i >= self.input.len;
+        }
+    };
 
     test "parseCLI codepoint replacement" {
         const testing = std.testing;
@@ -8595,130 +8141,6 @@ pub const RepeatableClipboardCodepointMap = struct {
         try list.parseCLI(alloc, "U+03A3=SUM");
         try list.formatEntry(formatterpkg.entryFormatter("a", &buf.writer));
         try std.testing.expectEqualSlices(u8, "a = U+03A3=SUM\n", buf.written());
-    }
-};
-
-pub const FontStyle = union(enum) {
-    const Self = @This();
-
-    /// Use the default font style that font discovery finds.
-    default: void,
-
-    /// Disable this font style completely. This will fall back to using
-    /// the regular font when this style is encountered.
-    false: void,
-
-    /// A specific named font style to use for this style.
-    name: [:0]const u8,
-
-    pub fn parseCLI(self: *Self, alloc: Allocator, input: ?[]const u8) !void {
-        const value = input orelse return error.ValueRequired;
-
-        if (std.mem.eql(u8, value, "default")) {
-            self.* = .{ .default = {} };
-            return;
-        }
-
-        if (std.mem.eql(u8, value, "false")) {
-            self.* = .{ .false = {} };
-            return;
-        }
-
-        const nameZ = try alloc.dupeSentinel(u8, value, 0);
-        self.* = .{ .name = nameZ };
-    }
-
-    /// Returns the string name value that can be used with a font
-    /// descriptor.
-    pub fn nameValue(self: Self) ?[:0]const u8 {
-        return switch (self) {
-            .default, .false => null,
-            .name => self.name,
-        };
-    }
-
-    /// Deep copy of the struct. Required by Config.
-    pub fn clone(self: Self, alloc: Allocator) Allocator.Error!Self {
-        return switch (self) {
-            .default, .false => self,
-            .name => |v| .{ .name = try alloc.dupeSentinel(u8, v, 0) },
-        };
-    }
-
-    /// Used by Formatter
-    pub fn formatEntry(self: Self, formatter: formatterpkg.EntryFormatter) !void {
-        switch (self) {
-            .default, .false => try formatter.formatEntry(
-                []const u8,
-                @tagName(self),
-            ),
-
-            .name => |name| {
-                try formatter.formatEntry([:0]const u8, name);
-            },
-        }
-    }
-
-    test "parseCLI" {
-        const testing = std.testing;
-        var arena = ArenaAllocator.init(testing.allocator);
-        defer arena.deinit();
-        const alloc = arena.allocator();
-
-        var p: Self = .{ .default = {} };
-        try p.parseCLI(alloc, "default");
-        try testing.expectEqual(Self{ .default = {} }, p);
-
-        try p.parseCLI(alloc, "false");
-        try testing.expectEqual(Self{ .false = {} }, p);
-
-        try p.parseCLI(alloc, "bold");
-        try testing.expectEqualStrings("bold", p.name);
-    }
-
-    test "formatConfig default" {
-        const testing = std.testing;
-        var buf: std.Io.Writer.Allocating = .init(testing.allocator);
-        defer buf.deinit();
-
-        var arena = ArenaAllocator.init(testing.allocator);
-        defer arena.deinit();
-        const alloc = arena.allocator();
-
-        var p: Self = .{ .default = {} };
-        try p.parseCLI(alloc, "default");
-        try p.formatEntry(formatterpkg.entryFormatter("a", &buf.writer));
-        try std.testing.expectEqualSlices(u8, "a = default\n", buf.written());
-    }
-
-    test "formatConfig false" {
-        const testing = std.testing;
-        var buf: std.Io.Writer.Allocating = .init(testing.allocator);
-        defer buf.deinit();
-
-        var arena = ArenaAllocator.init(testing.allocator);
-        defer arena.deinit();
-        const alloc = arena.allocator();
-
-        var p: Self = .{ .default = {} };
-        try p.parseCLI(alloc, "false");
-        try p.formatEntry(formatterpkg.entryFormatter("a", &buf.writer));
-        try std.testing.expectEqualSlices(u8, "a = false\n", buf.written());
-    }
-
-    test "formatConfig named" {
-        const testing = std.testing;
-        var buf: std.Io.Writer.Allocating = .init(testing.allocator);
-        defer buf.deinit();
-
-        var arena = ArenaAllocator.init(testing.allocator);
-        defer arena.deinit();
-        const alloc = arena.allocator();
-
-        var p: Self = .{ .default = {} };
-        try p.parseCLI(alloc, "bold");
-        try p.formatEntry(formatterpkg.entryFormatter("a", &buf.writer));
-        try std.testing.expectEqualSlices(u8, "a = bold\n", buf.written());
     }
 };
 

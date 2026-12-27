@@ -2278,8 +2278,7 @@ pub const CAPI = struct {
             const content_scale = ptr.getContentScale() catch return null;
 
             // Get the shared font grid. We acquire a read lock to
-            // read the font face. It should not be deferred since
-            // we're loading the primary face.
+            // read the font face.
             const grid = ptr.core_surface.renderer.font_grid;
             grid.lock.lockSharedUncancelable(global.io());
             defer grid.lock.unlockShared(global.io());

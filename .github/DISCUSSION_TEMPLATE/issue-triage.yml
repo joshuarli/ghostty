@@ -21,7 +21,7 @@ body:
         > **Not sure what information to include?**
         > Here are some recommendations:
         > - **Input issues:** include your keyboard layout, input method and input method engine version.
-        > - **Font issues:** include the problematic character(s), the output of `ghostty +show-face` for these character(s), and if they work in other applications.
+        > - **Font issues:** include the problematic character(s) and if they work in other applications.
         > - **Terminal emulation issues (including image rendering issues):** attach an [asciinema](https://docs.asciinema.org/getting-started/) cast file, shell script, or text file for reproduction.
         > - **Renderer issues:** (Linux) include your OpenGL version, graphics card, driver version.
       placeholder: |

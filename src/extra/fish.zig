@@ -52,9 +52,7 @@ fn writeCompletions(writer: *std.Io.Writer, comptime os: std.Target.Os.Tag) !voi
         try writer.writeAll("complete -c ghostty -n \"not __fish_seen_subcommand_from $commands\" -l ");
         try writer.writeAll(field);
         try writer.writeAll(if (field_type != bool) " -r" else " ");
-        if (std.mem.startsWith(u8, field, "font-family"))
-            try writer.writeAll(" -f  -a \"(ghostty +list-fonts | grep '^[A-Z]')\"")
-        else if (std.mem.eql(u8, "theme", field))
+        if (std.mem.eql(u8, "theme", field))
             try writer.writeAll(" -f -a \"(ghostty +list-themes | sed -E 's/^(.*) \\(.*\\$/\\1/')\"")
         else if (std.mem.eql(u8, "working-directory", field))
             try writer.writeAll(" -f -k -a \"(__fish_complete_directories)\"")

@@ -239,26 +239,23 @@ pub const RunIterator = struct {
                     presentation,
                 )) |idx| break :font_info .{ .idx = idx };
 
-                // Otherwise we need a fallback character. Prefer the
-                // official replacement character.
-                if (try self.opts.grid.getIndex(
-                    alloc,
-                    0xFFFD, // replacement char
-                    font_style,
-                    presentation,
-                )) |idx| break :font_info .{ .idx = idx, .fallback = 0xFFFD };
+                // A codepoint that draws nothing is a blank cell even
+                // when the font doesn't have it.
+                if (hasNoInk(cell.codepoint())) {
+                    if (try self.opts.grid.getIndex(
+                        alloc,
+                        ' ',
+                        font_style,
+                        null,
+                    )) |idx| break :font_info .{ .idx = idx, .fallback = ' ' };
+                }
 
-                // Fallback to space
-                if (try self.opts.grid.getIndex(
-                    alloc,
-                    ' ',
-                    font_style,
-                    presentation,
-                )) |idx| break :font_info .{ .idx = idx, .fallback = ' ' };
-
-                // We can't render at all. This is a bug, we should always
-                // have a font that can render a space.
-                unreachable;
+                // Otherwise the whole grapheme is drawn as a missing glyph.
+                // It is a sprite, so it fills the cells of the grapheme.
+                break :font_info .{
+                    .idx = font.sprite_index,
+                    .fallback = @backingInt(font.Sprite.missing_glyph),
+                };
             };
 
             //log.warn("char={x} info={}", .{ cell.char, font_info });
@@ -290,6 +287,12 @@ pub const RunIterator = struct {
                 for (graphemes[j]) |cp| {
                     // Do not send presentation modifiers
                     if (cp == 0xFE0E or cp == 0xFE0F) continue;
+
+                    // Nor anything invisible that the font doesn't have:
+                    // CoreText would look for it in the system's fonts.
+                    if (hasNoInk(cp) and
+                        !self.opts.grid.hasCodepoint(current_font, cp, null)) continue;
+
                     try self.addCodepoint(&hasher, cp, @intCast(cluster));
                 }
             }
@@ -329,35 +332,9 @@ pub const RunIterator = struct {
     /// We look for fonts that support each individual codepoint and then
     /// find the common font amongst all candidates.
     ///
-    /// Emoji presentation implied by a skin tone modifier is only a
-    /// preference: if no font supports it, we search again without one.
+    /// The presentation is only a preference: if no font supports it, we
+    /// search again without one.
     fn indexForCell(
-        self: *RunIterator,
-        alloc: Allocator,
-        cell: *const terminal.Cell,
-        graphemes: []const u21,
-        style: font.Style,
-        presentation: ?font.Presentation,
-    ) !?font.Collection.Index {
-        if (try self.indexForCellCodepoints(
-            alloc,
-            cell,
-            graphemes,
-            style,
-            presentation,
-        )) |idx| return idx;
-
-        if (comptime !font.CodepointResolver.supports_cluster_discovery) return null;
-        if (!cell.hasGrapheme()) return null;
-
-        const cluster = try alloc.alloc(u21, graphemes.len + 1);
-        defer alloc.free(cluster);
-        cluster[0] = cell.codepoint();
-        @memcpy(cluster[1..], graphemes);
-        return try self.opts.grid.getClusterIndex(alloc, cluster, style, presentation);
-    }
-
-    fn indexForCellCodepoints(
         self: *RunIterator,
         alloc: Allocator,
         cell: *const terminal.Cell,
@@ -399,8 +376,7 @@ pub const RunIterator = struct {
                 const idx = if (i == 0) search_primary else idx: {
                     const cp = graphemes[i - 1];
 
-                    // Ignore Emoji ZWJs
-                    if (cp == 0xFE0E or cp == 0xFE0F or cp == 0x200D) continue :candidate;
+                    if (hasNoInk(cp)) continue :candidate;
 
                     // We explicitly do not require the additional grapheme components
                     // to support the base presentation, since it is common for emoji
@@ -416,17 +392,15 @@ pub const RunIterator = struct {
 
                 if (!self.opts.grid.hasCodepoint(idx, primary_cp, search_presentation)) continue;
                 for (graphemes) |cp| {
-                    // Ignore Emoji ZWJs
-                    if (cp == 0xFE0E or cp == 0xFE0F or cp == 0x200D) continue;
+                    if (hasNoInk(cp)) continue;
                     if (!self.opts.grid.hasCodepoint(idx, cp, null)) continue :candidate;
                 }
                 return idx;
             }
 
-            // Retry a modifier's implied emoji presentation with no
-            // preference. This is a loop, not a second call, so that
-            // indexForCell stays inlined into next.
-            if (search_presentation != .emoji or graphemes[0] == 0xFE0F) return null;
+            // Retry with no preference. This is a loop, not a second call,
+            // so that indexForCell stays inlined into next.
+            if (search_presentation == null) return null;
             search_presentation = null;
             search_primary = try self.opts.grid.getIndex(
                 alloc,
@@ -438,6 +412,36 @@ pub const RunIterator = struct {
         }
     }
 };
+
+/// True for codepoints that are blank by definition: Unicode's space
+/// separators and Default_Ignorable_Code_Point.
+fn hasNoInk(cp: u32) bool {
+    return switch (cp) {
+        ' ',
+        0xA0,
+        0xAD,
+        0x034F,
+        0x061C,
+        0x115F...0x1160,
+        0x1680,
+        0x17B4...0x17B5,
+        0x180B...0x180F,
+        0x2000...0x200F,
+        0x2028...0x202F,
+        0x205F...0x206F,
+        0x3000,
+        0x3164,
+        0xFE00...0xFE0F,
+        0xFEFF,
+        0xFFA0,
+        0xFFF0...0xFFF8,
+        0x1BCA0...0x1BCA3,
+        0x1D173...0x1D17A,
+        0xE0000...0xE0FFF,
+        => true,
+        else => false,
+    };
+}
 
 /// Returns a style that when compared must be identical for a run to
 /// continue.

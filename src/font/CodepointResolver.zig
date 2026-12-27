@@ -1,6 +1,5 @@
-//! CodepointResolver maps a codepoint to a font. It is more dynamic
-//! than "Collection" since it supports mapping codepoint ranges to
-//! specific fonts, searching for fallback fonts, and more.
+//! CodepointResolver maps a codepoint to a font. On top of "Collection" it
+//! adds the sprite font and the fallback from one style to another.
 //!
 //! To initialize the codepoint resolver, manually initialize using
 //! Zig initialization syntax: .{}-style. Set the fields you want set,
@@ -16,11 +15,7 @@ const Allocator = std.mem.Allocator;
 const uucode = @import("uucode");
 const font = @import("main.zig");
 const Atlas = font.Atlas;
-const CodepointMap = font.CodepointMap;
 const Collection = font.Collection;
-const Discover = font.Discover;
-const DiscoveryDescriptor = font.discovery.Descriptor;
-const Face = font.Face;
 const Glyph = font.Glyph;
 const Library = font.Library;
 const Presentation = font.Presentation;
@@ -28,29 +23,9 @@ const RenderOptions = font.Glyph.RenderOptions;
 const SpriteFace = font.SpriteFace;
 const Style = font.Style;
 
-const log = std.log.scoped(.font_codepoint_resolver);
-
-/// The underlying collection of fonts. This will be modified as
-/// new fonts are found via the resolver. The resolver takes ownership
+/// The underlying collection of fonts. The resolver takes ownership
 /// of the collection and will deinit it when it is deinitialized.
 collection: Collection,
-
-/// The set of statuses and whether they're enabled or not. This defaults
-/// to true. This can be changed at runtime with no ill effect.
-styles: StyleStatus = .initFill(true),
-
-/// If discovery is available, we'll look up fonts where we can't find
-/// the codepoint. This can be set after initialization.
-discover: ?*Discover = null,
-
-/// A map of codepoints to font requests for codepoint-level overrides.
-/// The memory associated with the map is owned by the caller and is not
-/// modified or freed by Group.
-codepoint_map: ?CodepointMap = null,
-
-/// The descriptor cache is used to cache the descriptor to font face
-/// mapping for codepoint maps.
-descriptor_cache: DescriptorCache = .{},
 
 /// Set this to a non-null value to enable sprite glyph drawing. If this
 /// isn't enabled we'll just fall through to trying to use regular fonts
@@ -60,7 +35,6 @@ sprite: ?SpriteFace = null,
 
 pub fn deinit(self: *CodepointResolver, alloc: Allocator) void {
     self.collection.deinit(alloc);
-    self.descriptor_cache.deinit(alloc);
 }
 
 /// Looks up the font that should be used for a specific codepoint.
@@ -75,67 +49,30 @@ pub fn deinit(self: *CodepointResolver, alloc: Allocator) void {
 /// presentation for the codepoint.
 /// a code point.
 ///
-/// An allocator is required because certain functionality (codepoint
-/// mapping, fallback fonts, etc.) may require memory allocation. Curiously,
-/// this function cannot error! If an error occurs for any reason, including
-/// memory allocation, the associated functionality is ignored and the
-/// resolver attempts to use a different method to satisfy the codepoint.
-/// This behavior is intentional to make the resolver apply best-effort
-/// logic to satisfy the codepoint since its better to render something
-/// than nothing.
-///
 /// This logic is relatively complex so the exact algorithm is documented
 /// here. If this gets out of sync with the code, ask questions.
 ///
-///   1. If a font style is requested that is disabled (i.e. bold),
-///      we start over with the regular font style. The regular font style
-///      cannot be disabled, but it can be replaced with a stylized font
-///      face.
-///
-///   2. If there is a codepoint override for the codepoint, we satisfy
-///      that requirement if we can, no matter what style or presentation.
-///
-///   3. If this is a sprite codepoint (such as an underline), then the
+///   1. If this is a sprite codepoint (such as an underline), then the
 ///      sprite font always is the result.
 ///
-///   4. If the exact style and presentation request can be satisfied by
+///   2. If the exact style and presentation request can be satisfied by
 ///      one of our loaded fonts, we return that value. We search loaded
 ///      fonts in the order they're added to the group, so the caller must
 ///      set the priority order.
 ///
-///   5. If the style isn't regular, we restart this process at this point
-///      but with the regular style. This lets us fall back to regular with
-///      our loaded fonts before trying a fallback. We'd rather show a regular
-///      version of a codepoint from a loaded font than find a new font in
-///      the correct style because styles in other fonts often change
-///      metrics like glyph widths.
+///   3. If the style isn't regular, we restart this process with the regular
+///      style.
 ///
-///   6. If the style is regular, and font discovery is enabled, we look
-///      for a fallback font to satisfy our request.
-///
-///   7. Finally, as a last resort, we fall back to restarting this whole
+///   4. Finally, as a last resort, we fall back to restarting this whole
 ///      process with a regular font face satisfying ANY presentation for
 ///      the codepoint. If this fails, we return null.
 ///
 pub fn getIndex(
-    self: *CodepointResolver,
-    alloc: Allocator,
+    self: *const CodepointResolver,
     cp: u32,
     style: Style,
     p: ?Presentation,
 ) ?Collection.Index {
-    // If we've disabled a font style, then fall back to regular.
-    if (style != .regular and !self.styles.get(style)) {
-        return self.getIndex(alloc, cp, .regular, p);
-    }
-
-    // Codepoint overrides.
-    if (self.getIndexCodepointOverride(alloc, cp)) |idx_| {
-        if (idx_) |idx| return idx;
-    } else |err| {
-        log.warn("codepoint override failed codepoint={} err={}", .{ cp, err });
-    }
-
     // If we have sprite drawing enabled, check if our sprite face can
     // handle this.
     if (self.sprite) |sprite| {
@@ -163,59 +100,7 @@ pub fn getIndex(
     // that will satisfy this request. Blindly looking for unmatched styled
     // fonts to satisfy one codepoint results in some ugly rendering.
     if (style != .regular) {
-        if (self.getIndex(alloc, cp, .regular, p)) |value| return value;
-    }
-
-    // If we are regular, try looking for a fallback using discovery.
-    if (style == .regular and font.Discover != void) {
-        log.debug("searching for a fallback font for cp={X}", .{cp});
-        if (self.discover) |disco| discover: {
-            const load_opts = self.collection.load_options orelse
-                break :discover;
-            var disco_it = disco.discoverFallback(alloc, &self.collection, .{
-                .codepoint = cp,
-                .size = load_opts.size.points,
-                .bold = style == .bold or style == .bold_italic,
-                .italic = style == .italic or style == .bold_italic,
-                .monospace = false,
-            }) catch break :discover;
-            defer disco_it.deinit();
-
-            while (true) {
-                var deferred_face = (disco_it.next() catch |err| {
-                    log.warn("fallback search failed with error err={}", .{err});
-                    break;
-                }) orelse break;
-
-                // Discovery is supposed to only return faces that have our
-                // codepoint but we can't search presentation in discovery so
-                // we have to check it here.
-                const face: Collection.Entry = .{
-                    .face = .{ .deferred = deferred_face },
-                    .fallback = true,
-                };
-                if (!face.hasCodepoint(cp, p_mode)) {
-                    deferred_face.deinit();
-                    continue;
-                }
-
-                var buf: [256]u8 = undefined;
-                log.info("found codepoint 0x{X} in fallback face={s}", .{
-                    cp,
-                    deferred_face.name(&buf) catch "<error>",
-                });
-                return self.collection.addDeferred(alloc, deferred_face, .{
-                    .style = style,
-                    .fallback = true,
-                    .size_adjustment = font.default_fallback_adjustment,
-                }) catch {
-                    deferred_face.deinit();
-                    break :discover;
-                };
-            }
-
-            log.debug("no fallback face found for cp={X}", .{cp});
-        }
+        if (self.getIndex(cp, .regular, p)) |value| return value;
     }
 
     // If this is regular with any matching presentation, then we are done
@@ -225,168 +110,6 @@ pub fn getIndex(
 
     // For non-regular fonts, we fall back to regular with any presentation
     return self.collection.getIndex(cp, .regular, .{ .any = {} });
-}
-
-pub const getClusterIndex = if (supports_cluster_discovery)
-    getClusterIndexDiscovered
-else
-    getClusterIndexUnsupported;
-
-fn getClusterIndexUnsupported(
-    self: *CodepointResolver,
-    alloc: Allocator,
-    cluster: []const u21,
-    style: Style,
-    p: ?Presentation,
-) ?Collection.Index {
-    _ = self;
-    _ = alloc;
-    _ = cluster;
-    _ = style;
-    _ = p;
-    return null;
-}
-
-fn getClusterIndexDiscovered(
-    self: *CodepointResolver,
-    alloc: Allocator,
-    cluster: []const u21,
-    style: Style,
-    p: ?Presentation,
-) ?Collection.Index {
-    if (cluster.len == 0) return null;
-
-    if (style != .regular and !self.styles.get(style)) {
-        return self.getClusterIndex(alloc, cluster, .regular, p);
-    }
-
-    const p_mode: Collection.PresentationMode = if (p) |v| .{ .explicit = v } else .{
-        .default = if (uucode.get(.is_emoji_presentation, cluster[0]))
-            .emoji
-        else
-            .text,
-    };
-
-    if (self.collection.getIndexForCluster(cluster, style, p_mode)) |value| return value;
-
-    if (style != .regular) {
-        if (self.getClusterIndex(alloc, cluster, .regular, p)) |value| return value;
-        return self.collection.getIndexForCluster(cluster, .regular, .{ .any = {} });
-    }
-
-    const disco = self.discover orelse return null;
-    const load_opts = self.collection.load_options orelse return null;
-    var disco_it = disco.discoverCluster(alloc, cluster, .{
-        .size = load_opts.size.points,
-    }) catch return null;
-    defer disco_it.deinit();
-
-    while (true) {
-        var deferred_face = (disco_it.next() catch |err| {
-            log.warn("cluster fallback search failed with error err={}", .{err});
-            return null;
-        }) orelse break;
-
-        const face: Collection.Entry = .{
-            .face = .{ .deferred = deferred_face },
-            .fallback = true,
-        };
-        if (!face.hasCluster(cluster, p_mode)) {
-            deferred_face.deinit();
-            continue;
-        }
-
-        var buf: [256]u8 = undefined;
-        log.info("found cluster starting 0x{X} in fallback face={s}", .{
-            cluster[0],
-            deferred_face.name(&buf) catch "<error>",
-        });
-        return self.collection.addDeferred(alloc, deferred_face, .{
-            .style = style,
-            .fallback = true,
-            .size_adjustment = font.default_fallback_adjustment,
-        }) catch {
-            deferred_face.deinit();
-            return null;
-        };
-    }
-
-    log.debug("no fallback face found for cluster starting 0x{X}", .{cluster[0]});
-    return null;
-}
-
-pub const supports_cluster_discovery = font.Discover != void and
-    @hasDecl(font.Discover, "discoverCluster");
-
-/// Checks if the codepoint is in the map of codepoint overrides,
-/// finds the override font, and returns it.
-fn getIndexCodepointOverride(
-    self: *CodepointResolver,
-    alloc: Allocator,
-    cp: u32,
-) !?Collection.Index {
-    // If discovery is disabled then we can't do codepoint overrides
-    // since the override is based on discovery to find the font.
-    if (comptime font.Discover == void) return null;
-
-    // Get our codepoint map. If we have no map set then we have no
-    // codepoint overrides and we're done.
-    const map = self.codepoint_map orelse return null;
-
-    // If we have a codepoint too large or isn't in the map, then we
-    // don't have an override. The map returns a descriptor that can be
-    // used with font discovery to search for a matching font.
-    const cp_u21 = std.math.cast(u21, cp) orelse return null;
-    const desc = map.get(cp_u21) orelse return null;
-
-    // Fast path: the descriptor is already loaded. This means that we
-    // already did the search before and we have an exact font for this
-    // codepoint.
-    const idx_: ?Collection.Index = self.descriptor_cache.get(desc) orelse idx: {
-        // Slow path: we have to find this descriptor and load the font
-        const discover = self.discover orelse return null;
-        var disco_it = try discover.discover(alloc, desc);
-        defer disco_it.deinit();
-
-        const face = (try disco_it.next()) orelse {
-            log.warn(
-                "font lookup for codepoint map failed codepoint={} err=FontNotFound",
-                .{cp},
-            );
-
-            // Add null to the cache so we don't do a lookup again later.
-            try self.descriptor_cache.put(alloc, desc, null);
-            return null;
-        };
-
-        // Add the font to our list of fonts so we can get an index for it,
-        // and ensure the index is stored in the descriptor cache for next time.
-        const idx = try self.collection.addDeferred(alloc, face, .{
-            .style = .regular,
-            .fallback = false,
-            .size_adjustment = font.default_fallback_adjustment,
-        });
-        try self.descriptor_cache.put(alloc, desc, idx);
-
-        break :idx idx;
-    };
-
-    // The descriptor cache will populate null if the descriptor is not found
-    // to avoid expensive discoveries later, so if it is null then we already
-    // searched and found nothing.
-    const idx = idx_ orelse return null;
-
-    // We need to verify that this index has the codepoint we want.
-    if (self.collection.hasCodepoint(idx, cp, .{ .any = {} })) {
-        log.debug("codepoint override based on config codepoint={} family={s}", .{
-            cp,
-            desc.family orelse "",
-        });
-
-        return idx;
-    }
-
-    return null;
 }
 
 /// Returns the presentation for a specific font index. This is useful for
@@ -434,42 +157,8 @@ pub fn renderGlyph(
     };
 
     const face = try self.collection.getFace(index);
-    const glyph = try face.renderGlyph(alloc, atlas, glyph_index, opts);
-    // log.warn("GLYPH={}", .{glyph});
-    return glyph;
+    return try face.renderGlyph(alloc, atlas, glyph_index, opts);
 }
-
-/// Packed array of booleans to indicate if a style is enabled or not.
-pub const StyleStatus = std.EnumArray(Style, bool);
-
-/// Map of descriptors to faces. This is used with manual codepoint maps
-/// to ensure that we don't load the same font multiple times.
-///
-/// Note that the current implementation will load the same font multiple
-/// times if the font used for a codepoint map is identical to a font used
-/// for a regular style. That's just an inefficient choice made now because
-/// the implementation is simpler and codepoint maps matching a regular
-/// font is a rare case.
-const DescriptorCache = std.HashMapUnmanaged(
-    DiscoveryDescriptor,
-    ?Collection.Index,
-    struct {
-        const KeyType = DiscoveryDescriptor;
-
-        pub fn hash(ctx: @This(), k: KeyType) u64 {
-            _ = ctx;
-            return k.hashcode();
-        }
-
-        pub fn eql(ctx: @This(), a: KeyType, b: KeyType) bool {
-            // Note that this means its possible to have two different
-            // descriptors match when there is a hash collision so we
-            // should button this up later.
-            return ctx.hash(a) == ctx.hash(b);
-        }
-    },
-    std.hash_map.default_max_load_percentage,
-);
 
 test getIndex {
     const testing = std.testing;
@@ -495,7 +184,7 @@ test getIndex {
             .fallback = false,
             .size_adjustment = .none,
         });
-        if (comptime !font.options.backend.hasCoretext()) {
+        if (comptime font.options.backend != .coretext) {
             // Coretext doesn't support Noto's format
             _ = try c.add(alloc, try .init(
                 lib,
@@ -524,102 +213,34 @@ test getIndex {
     // Should find all visible ASCII
     var i: u32 = 32;
     while (i < 127) : (i += 1) {
-        const idx = r.getIndex(alloc, i, .regular, null).?;
+        const idx = r.getIndex(i, .regular, null).?;
         try testing.expectEqual(Style.regular, idx.style);
         try testing.expectEqual(@as(Collection.Index.IndexInt, 0), idx.idx);
     }
 
     // Try emoji
     {
-        const idx = r.getIndex(alloc, '🥸', .regular, null).?;
+        const idx = r.getIndex('🥸', .regular, null).?;
         try testing.expectEqual(Style.regular, idx.style);
         try testing.expectEqual(@as(Collection.Index.IndexInt, 1), idx.idx);
     }
 
     // Try text emoji
     {
-        const idx = r.getIndex(alloc, 0x270C, .regular, .text).?;
+        const idx = r.getIndex(0x270C, .regular, .text).?;
         try testing.expectEqual(Style.regular, idx.style);
-        const text_idx = if (comptime font.options.backend.hasCoretext()) 1 else 2;
+        const text_idx = if (comptime font.options.backend == .coretext) 1 else 2;
         try testing.expectEqual(@as(Collection.Index.IndexInt, text_idx), idx.idx);
     }
     {
-        const idx = r.getIndex(alloc, 0x270C, .regular, .emoji).?;
+        const idx = r.getIndex(0x270C, .regular, .emoji).?;
         try testing.expectEqual(Style.regular, idx.style);
         try testing.expectEqual(@as(Collection.Index.IndexInt, 1), idx.idx);
     }
 
     // Box glyph should be null since we didn't set a box font
     {
-        try testing.expect(r.getIndex(alloc, 0x1FB00, .regular, null) == null);
-    }
-}
-
-test "getIndex disabled font style" {
-    const testing = std.testing;
-    const alloc = testing.allocator;
-    const testFont = font.embedded.regular;
-
-    var atlas_grayscale = try font.Atlas.init(alloc, 512, .grayscale);
-    defer atlas_grayscale.deinit(alloc);
-
-    var lib = try Library.init(alloc);
-    defer lib.deinit();
-
-    var c = Collection.init();
-    c.load_options = .{ .library = lib };
-
-    _ = try c.add(alloc, try .init(
-        lib,
-        testFont,
-        .{ .size = .{ .points = 12, .xdpi = 96, .ydpi = 96 } },
-    ), .{
-        .style = .regular,
-        .fallback = false,
-        .size_adjustment = .none,
-    });
-    _ = try c.add(alloc, try .init(
-        lib,
-        testFont,
-        .{ .size = .{ .points = 12, .xdpi = 96, .ydpi = 96 } },
-    ), .{
-        .style = .bold,
-        .fallback = false,
-        .size_adjustment = .none,
-    });
-    _ = try c.add(alloc, try .init(
-        lib,
-        testFont,
-        .{ .size = .{ .points = 12, .xdpi = 96, .ydpi = 96 } },
-    ), .{
-        .style = .italic,
-        .fallback = false,
-        .size_adjustment = .none,
-    });
-
-    var r: CodepointResolver = .{ .collection = c };
-    defer r.deinit(alloc);
-    r.styles.set(.bold, false); // Disable bold
-
-    // Regular should work fine
-    {
-        const idx = r.getIndex(alloc, 'A', .regular, null).?;
-        try testing.expectEqual(Style.regular, idx.style);
-        try testing.expectEqual(@as(Collection.Index.IndexInt, 0), idx.idx);
-    }
-
-    // Bold should go to regular
-    {
-        const idx = r.getIndex(alloc, 'A', .bold, null).?;
-        try testing.expectEqual(Style.regular, idx.style);
-        try testing.expectEqual(@as(Collection.Index.IndexInt, 0), idx.idx);
-    }
-
-    // Italic should still work
-    {
-        const idx = r.getIndex(alloc, 'A', .italic, null).?;
-        try testing.expectEqual(Style.italic, idx.style);
-        try testing.expectEqual(@as(Collection.Index.IndexInt, 0), idx.idx);
+        try testing.expect(r.getIndex(0x1FB00, .regular, null) == null);
     }
 }
 
@@ -647,7 +268,7 @@ test "getIndex box glyph" {
     defer r.deinit(alloc);
 
     // Should find a box glyph
-    const idx = r.getIndex(alloc, 0x2500, .regular, null).?;
+    const idx = r.getIndex(0x2500, .regular, null).?;
     try testing.expectEqual(Style.regular, idx.style);
     try testing.expectEqual(@backingInt(Collection.Index.Special.sprite), idx.idx);
 }

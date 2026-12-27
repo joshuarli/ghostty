@@ -4,7 +4,6 @@ const help_strings = @import("help_strings");
 const actionpkg = @import("action.zig");
 const SpecialCase = actionpkg.SpecialCase;
 
-const list_fonts = @import("list_fonts.zig");
 const help = @import("help.zig");
 const version = @import("version.zig");
 const list_keybinds = @import("list_keybinds.zig");
@@ -18,7 +17,6 @@ const show_config = @import("show_config.zig");
 const explain_config = @import("explain_config.zig");
 const validate_config = @import("validate_config.zig");
 const crash_report = @import("crash_report.zig");
-const show_face = @import("show_face.zig");
 const show_terminfo = @import("show_terminfo.zig");
 const boo = @import("boo.zig");
 const new_window = @import("new_window.zig");
@@ -36,9 +34,6 @@ pub const Action = enum {
 
     /// Output help information for the CLI or configuration
     help,
-
-    /// List available fonts
-    @"list-fonts",
 
     /// List available keybinds
     @"list-keybinds",
@@ -69,9 +64,6 @@ pub const Action = enum {
 
     // Validate passed config file
     @"validate-config",
-
-    // Show which font face Ghostty loads a codepoint from.
-    @"show-face",
 
     // Print the terminfo entry in source form
     @"show-terminfo",
@@ -165,7 +157,6 @@ pub const Action = enum {
         return switch (self) {
             .version => try version.run(alloc),
             .help => try help.run(alloc),
-            .@"list-fonts" => try list_fonts.run(alloc),
             .@"list-keybinds" => try list_keybinds.run(alloc),
             .@"list-themes" => try list_themes.run(alloc),
             .@"list-colors" => try list_colors.run(alloc),
@@ -177,7 +168,6 @@ pub const Action = enum {
             .@"explain-config" => try explain_config.run(alloc),
             .@"validate-config" => try validate_config.run(alloc),
             .@"crash-report" => try crash_report.run(alloc),
-            .@"show-face" => try show_face.run(alloc),
             .@"show-terminfo" => try show_terminfo.run(alloc),
             .boo => try boo.run(alloc),
             .mute => try mute.run(alloc),
@@ -210,7 +200,6 @@ pub const Action = enum {
             return switch (self) {
                 .version => version.Options,
                 .help => help.Options,
-                .@"list-fonts" => list_fonts.Options,
                 .@"list-keybinds" => list_keybinds.Options,
                 .@"list-themes" => list_themes.Options,
                 .@"list-colors" => list_colors.Options,
@@ -222,7 +211,6 @@ pub const Action = enum {
                 .@"explain-config" => explain_config.Options,
                 .@"validate-config" => validate_config.Options,
                 .@"crash-report" => crash_report.Options,
-                .@"show-face" => show_face.Options,
                 .@"show-terminfo" => show_terminfo.Options,
                 .boo => boo.Options,
                 .mute => mute.Options,
@@ -350,7 +338,7 @@ test "parse action plus ignores -e" {
     {
         var iter = try std.process.Args.IteratorGeneral(.{}).init(
             alloc,
-            "+list-fonts --a=42 -e +version",
+            "+list-keybinds --a=42 -e +version",
         );
         defer iter.deinit();
         try testing.expectError(

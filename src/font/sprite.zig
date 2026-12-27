@@ -34,6 +34,9 @@ pub const Sprite = enum(u32) {
     cursor_bar,
     cursor_underline,
 
+    /// Drawn for a grapheme the font has no glyph for.
+    missing_glyph,
+
     test {
         const testing = std.testing;
         try testing.expectEqual(start, @backingInt(Sprite.underline));

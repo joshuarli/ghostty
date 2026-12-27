@@ -234,7 +234,7 @@ pub fn add(
         .optimize = optimize,
     });
 
-    const freetype = self.config.font_backend.hasFreetype();
+    const freetype = self.config.font_backend == .freetype;
     _ = b.systemIntegrationOption("freetype", .{}); // Shows it in help
     if (freetype) if (b.lazyDependency("freetype", .{
         .target = target,
@@ -259,12 +259,11 @@ pub fn add(
 
     // Harfbuzz
     _ = b.systemIntegrationOption("harfbuzz", .{}); // Shows it in help
-    if (self.config.font_backend.hasHarfbuzz()) {
+    if (freetype) {
         if (b.lazyDependency("harfbuzz", .{
             .target = target,
             .optimize = optimize,
-            .@"enable-freetype" = self.config.font_backend.hasFreetype(),
-            .@"enable-coretext" = self.config.font_backend.hasCoretext(),
+            .@"enable-freetype" = true,
         })) |harfbuzz_dep| {
             step.root_module.addImport(
                 "harfbuzz",
@@ -280,34 +279,6 @@ pub fn add(
                 );
             }
         }
-    }
-
-    // Fontconfig
-    _ = b.systemIntegrationOption("fontconfig", .{}); // Shows it in help
-    if (self.config.font_backend.hasFontconfig()) {
-        if (b.lazyDependency("fontconfig", .{
-            .target = target,
-            .optimize = optimize,
-        })) |fontconfig_dep| {
-            step.root_module.addImport(
-                "fontconfig",
-                fontconfig_dep.module("fontconfig"),
-            );
-
-            if (b.systemIntegrationOption("fontconfig", .{})) {
-                step.root_module.linkSystemLibrary("fontconfig", dynamic_link_opts);
-            } else {
-                step.root_module.linkLibrary(fontconfig_dep.artifact("fontconfig"));
-                try static_libs.append(
-                    b.allocator,
-                    fontconfig_dep.artifact("fontconfig").getEmittedBin(),
-                );
-            }
-        }
-    }
-
-    if (self.config.font_backend.hasRustFontconfig()) {
-        step.root_module.linkSystemLibrary("rust-fontconfig", dynamic_link_opts);
     }
 
     // Libpng - Ghostty doesn't actually use this directly, its only used

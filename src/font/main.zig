@@ -5,13 +5,10 @@ const library = @import("library.zig");
 
 pub const Atlas = @import("Atlas.zig");
 pub const Backend = @import("backend.zig").Backend;
-pub const discovery = @import("discovery.zig");
 pub const embedded = @import("embedded.zig");
 pub const face = @import("face.zig");
-pub const CodepointMap = @import("CodepointMap.zig");
 pub const CodepointResolver = @import("CodepointResolver.zig");
 pub const Collection = @import("Collection.zig");
-pub const DeferredFace = @import("DeferredFace.zig");
 pub const Face = face.Face;
 pub const Glyph = @import("Glyph.zig");
 pub const glyf_rasterize = @import("glyf_rasterize.zig");
@@ -25,8 +22,6 @@ pub const SharedGridSet = @import("SharedGridSet.zig");
 pub const sprite = @import("sprite.zig");
 pub const Sprite = sprite.Sprite;
 pub const SpriteFace = sprite.Face;
-pub const Descriptor = discovery.Descriptor;
-pub const Discover = discovery.Discover;
 pub const Library = library.Library;
 
 /// Build options
@@ -53,11 +48,7 @@ pub const Presentation = enum(u1) {
 /// A FontIndex that can be used to use the sprite font directly.
 pub const sprite_index = Collection.Index.initSpecial(.sprite);
 
-/// The default font size adjustment we use when loading fallback fonts.
-///
-/// TODO: Add user configuration for this instead of hard-coding it.
-pub const default_fallback_adjustment: Collection.SizeAdjustment = .ic_width;
-
 test {
     @import("std").testing.refAllDecls(@This());
+    _ = @import("personal_font_test.zig");
 }

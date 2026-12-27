@@ -9,16 +9,8 @@ const font = @import("main.zig");
 /// Library implementation for the compile options.
 pub const Library = switch (options.backend) {
     // Freetype requires a state library
-    .freetype,
-    .fontconfig_freetype,
-    .rust_fontconfig_freetype,
-    .coretext_freetype,
-    => FreetypeLibrary,
-
-    .coretext,
-    .coretext_harfbuzz,
-    .coretext_noshape,
-    => NoopLibrary,
+    .freetype => FreetypeLibrary,
+    .coretext => NoopLibrary,
 };
 
 pub const FreetypeLibrary = struct {

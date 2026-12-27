@@ -142,16 +142,11 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
         "The app runtime to use. Not all values supported on all platforms.",
     ) orelse ApprtRuntime.default(target.result);
 
-    // The host runtime draws with embedded fonts only, so it needs no font
-    // discovery on Linux.
     config.font_backend = b.option(
         FontBackend,
         "font-backend",
-        "The font backend to use for discovery and rasterization.",
-    ) orelse if (config.app_runtime == .host and target.result.os.tag == .linux)
-        .freetype
-    else
-        FontBackend.default(target.result);
+        "The font backend to use for shaping and rasterization.",
+    ) orelse FontBackend.default(target.result);
 
     config.renderer = b.option(
         RendererBackend,
@@ -458,7 +453,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
         for ([_][]const u8{
             "freetype",
             "harfbuzz",
-            "fontconfig",
             "zlib",
             "libpng",
             "oniguruma",

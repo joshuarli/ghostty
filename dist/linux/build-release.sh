@@ -1,21 +1,17 @@
 #!/bin/sh
-# Build, verify and package the shared-font musl Wayland binary.
+# Build, verify and package the shared-library musl Wayland binary.
 # Usage: build-release.sh <x86-64|aarch64> <artifact.tar.xz>
 set -eu
 
 arch=$1
 artifact=$2
-here=$(cd "$(dirname "$0")" && pwd)
-
-"$here/build-rust-fontconfig.sh"
 
 # The container runs as root over a checkout another user owns, which git refuses
 # to read, and the build would then report revision 0000000.
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
 
 zig build -Dapp-runtime=wayland -Doptimize=ReleaseFast -Dstrip=true \
-    -Dcpu=baseline -Dfont-backend=rust_fontconfig_freetype \
-    -fsys=freetype -fsys=harfbuzz -fsys=libpng -fsys=zlib
+    -Dcpu=baseline -fsys=freetype -fsys=harfbuzz -fsys=libpng -fsys=zlib
 
 bin=zig-out/bin/ghostty
 info=$(file "$bin")
