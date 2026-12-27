@@ -480,6 +480,7 @@ test "pipes support streaming but reject positional reads and seeks" {
     var slices = [_][]u8{&buf};
     try testing.expectEqual(@as(usize, msg.len), try read_end.readStreaming(test_io, &slices));
     try testing.expectEqualStrings(msg, &buf);
+    try testing.expectError(error.EndOfStream, read_end.readStreaming(test_io, &slices));
 
     // Positional reads and seeks must report Unseekable so callers can
     // fall back to streaming.
