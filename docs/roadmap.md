@@ -23,12 +23,12 @@ This is the single plan for this repository: all current and future work, and th
 
 DB5 A–J are owner-approved (2026-12-26). XTTY owns the shared harness and fixture contract.
 
-1. Wave 1 is done except for timing the CRT kernel on a quiet Linux host (DB3).
+1. Wave 1 is done except for the cost of the CRT kernel (DB3): count and profile the work of a full redraw now, and time it on a quiet Linux host when there is one. This comes before XTTY replaces any library; deletions go on meanwhile.
 2. Wave 2, after the harness runs in both repositories: platform deletion (DB1), the search and history cut (DB5D), the embedded font (DB4). Each is judged by the harness, so none starts before it exists.
 3. Wave 3, after DB1 settles the build graph and DB-X fixes the ABI: the native macOS frontend (DB2), the compiled profile (DB5F), the CLI cut (DB5G).
 4. DB5I after DB3 parity, then DB6 and DB7.
 
-**Upstream sync.** Upstream landed 56 commits in the 12 days before the rebase, about 1,300 changed lines of them in `src/terminal/`. Three rules keep the fork rebasable: delete whole files or directories in commits that do nothing else, so later conflicts are modify/delete and resolve mechanically; do not edit `src/terminal/` for size alone; rebase before each wave and move the oracle only at that point, rerunning the harness across the move.
+**Upstream sync.** Upstream landed 56 commits in the 12 days before the rebase, about 1,300 changed lines of them in `src/terminal/`. Three rules keep the fork rebasable: delete whole files or directories in commits that do nothing else, so later conflicts are modify/delete and resolve mechanically; do not edit `src/terminal/` for size alone; rebase before each wave. The oracle tag in **Status** never moves. Each rebase adds a second tag, `upstream/<date>`, on the rebased tree before any new cut, and the harness compares the candidates with both.
 
 ## Campaign: Laputa — minimal Wayland runtime for Ghostty
 
