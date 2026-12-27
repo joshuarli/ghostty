@@ -171,7 +171,6 @@ fn hostConfig(gpa: std.mem.Allocator, argv: []const [*:0]const u8) !Config {
     var args: std.ArrayList([]const u8) = .empty;
     defer args.deinit(gpa);
     try args.appendSlice(gpa, &.{
-        "--theme=",
         "--shell-integration=none",
         // The host decides when to close.
         "--wait-after-command=true",
@@ -184,7 +183,10 @@ fn hostConfig(gpa: std.mem.Allocator, argv: []const [*:0]const u8) !Config {
     try config.loadIter(gpa, &iter);
 
     try config.finalize();
-    if (!config._diagnostics.empty()) return error.InvalidConfig;
+    if (!config._diagnostics.empty()) {
+        for (config._diagnostics.items()) |diag| log.err("config {s}: {s}", .{ diag.key, diag.message });
+        return error.InvalidConfig;
+    }
     return config;
 }
 

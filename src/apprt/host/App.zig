@@ -102,6 +102,8 @@ pub fn performAction(
             if (self.sound) |sound| sound.ringBell();
         },
         .mouse_shape => self.mouse_shape = value,
+        // The host learns this from the snapshot and decides what to show.
+        .show_child_exited => {},
         .set_title => switch (target) {
             .app => return false,
             .surface => |surface| surface.rt_surface.setTitle(value.title),

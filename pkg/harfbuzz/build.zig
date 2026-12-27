@@ -274,9 +274,18 @@ const HarfBuzzC = struct {
 
         if (self.builder.lazyDependency("harfbuzz", .{})) |upstream| {
             lib.root_module.addIncludePath(upstream.path("src"));
+            // As in HarfBuzz's own build. Without exceptions it needs no C++
+            // runtime, so consumers of a static archive need none either.
+            const no_exceptions: []const []const u8 = if (target.result.abi == .msvc)
+                &.{}
+            else
+                &.{ "-fno-exceptions", "-fno-rtti" };
             lib.root_module.addCSourceFile(.{
                 .file = upstream.path("src/harfbuzz.cc"),
-                .flags = try self.flags(),
+                .flags = try std.mem.concat(self.builder.allocator, []const u8, &.{
+                    try self.flags(),
+                    no_exceptions,
+                }),
             });
             lib.installHeadersDirectory(
                 upstream.path("src"),

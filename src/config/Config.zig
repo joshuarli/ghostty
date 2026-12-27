@@ -600,7 +600,11 @@ language: ?[:0]const u8 = null,
 ///   - macOS: titlebar tabs style is not updated when switching themes.
 ///
 /// Personal fork default: Black Phosphor for both modes.
-theme: ?Theme = .{ .light = "Black Phosphor", .dark = "Black Phosphor" },
+theme: ?Theme = switch (build_config.app_runtime) {
+    // The engine embeds this theme, so it must not look for the file.
+    .host => null,
+    else => .{ .light = "Black Phosphor", .dark = "Black Phosphor" },
+},
 
 /// Background color for the window.
 /// Specified as either hex (`#RRGGBB` or `RRGGBB`) or a named X11 color.
@@ -10864,9 +10868,13 @@ test "personal defaults" {
     const alloc = testing.allocator;
     var cfg = try Config.default(alloc);
     defer cfg.deinit();
-    const theme = cfg.theme orelse return error.TestUnexpectedResult;
-    try testing.expectEqualStrings("Black Phosphor", theme.light);
-    try testing.expectEqualStrings("Black Phosphor", theme.dark);
+    if (comptime build_config.app_runtime == .host) {
+        try testing.expect(cfg.theme == null);
+    } else {
+        const theme = cfg.theme orelse return error.TestUnexpectedResult;
+        try testing.expectEqualStrings("Black Phosphor", theme.light);
+        try testing.expectEqualStrings("Black Phosphor", theme.dark);
+    }
     if (comptime builtin.target.os.tag == .macos) {
         try testing.expectEqual(@as(f32, 16), cfg.@"font-size");
         try testing.expectEqualStrings(

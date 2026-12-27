@@ -225,17 +225,22 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
 
     //---------------------------------------------------------------
     // Comptime Interfaces
-    config.font_backend = b.option(
-        FontBackend,
-        "font-backend",
-        "The font backend to use for discovery and rasterization.",
-    ) orelse FontBackend.default(target.result, wasm_target);
-
     config.app_runtime = b.option(
         ApprtRuntime,
         "app-runtime",
         "The app runtime to use. Not all values supported on all platforms.",
     ) orelse ApprtRuntime.default(target.result);
+
+    // The host runtime draws with embedded fonts only, so it needs no font
+    // discovery on Linux.
+    config.font_backend = b.option(
+        FontBackend,
+        "font-backend",
+        "The font backend to use for discovery and rasterization.",
+    ) orelse if (config.app_runtime == .host and target.result.os.tag == .linux)
+        .freetype
+    else
+        FontBackend.default(target.result, wasm_target);
 
     config.renderer = b.option(
         RendererBackend,
