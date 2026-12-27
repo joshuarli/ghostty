@@ -82,8 +82,8 @@ debug output of Ghostty.
 
 In the debug output, you should see in the first 20 lines or so messages about
 loading (or not loading) a configuration file, as well as any errors it may have
-encountered. Configuration errors are also shown in a dedicated window on both
-macOS and Linux (GTK). Ghostty does not treat configuration errors as fatal and
+encountered. Configuration errors are also shown in a dedicated window on
+macOS. Ghostty does not treat configuration errors as fatal and
 will fall back to default values for erroneous keys.
 
 You can also view the full configuration Ghostty is loading using `ghostty
@@ -96,9 +96,6 @@ Ghostty can write logs to a number of destinations. On all platforms, logging to
 `stderr` is available. Depending on the platform and how Ghostty was launched,
 logs sent to `stderr` may be stored by the system and made available for later
 retrieval.
-
-On Linux if Ghostty is launched by the default `systemd` user service, you can use
-`journald` to see Ghostty's logs: `journalctl --user --unit app-com.mitchellh.ghostty.service`.
 
 On macOS logging to the macOS unified log is available and enabled by default.
 --Use the system `log` CLI to view Ghostty's logs: `sudo log stream --level debug

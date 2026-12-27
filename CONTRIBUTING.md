@@ -76,15 +76,6 @@ Issues that are extra friendly to new contributors are tagged with
 
 ["contributor friendly"]: https://github.com/ghostty-org/ghostty/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22contributor%20friendly%22
 
-### I'd like to translate Ghostty to my language
-
-We have written a [Translator's Guide](po/README_TRANSLATORS.md) for
-everyone interested in contributing translations to Ghostty.
-Translations usually do not need to go through the process of issue triage
-and you can submit pull requests directly, although please make sure that
-our [Style Guide](po/README_TRANSLATORS.md#style-guide) is followed before
-submission.
-
 ### I have a bug! / Something isn't working
 
 First, search the issue tracker and discussions for similar issues. Tip: also

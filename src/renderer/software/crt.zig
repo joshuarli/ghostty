@@ -616,7 +616,10 @@ const has_floor = builtin.cpu.arch != .x86_64 or builtin.cpu.has(.x86, .sse4_1);
 
 /// Round down values that fit an i32.
 inline fn floor(value: Lanes) Lanes {
-    if (has_floor) return @floor(value);
+    return if (has_floor) @floor(value) else floorWithoutInstruction(value);
+}
+
+inline fn floorWithoutInstruction(value: Lanes) Lanes {
     const whole: Lanes = @floatFromInt(@as(@Vector(lanes, i32), @intFromFloat(value)));
     return whole - @select(f32, whole > value, splat(1), splat(0));
 }
@@ -782,7 +785,7 @@ test "a partial update equals a full one" {
 
 test "floor rounds down on both sides of zero" {
     const values: Lanes = .{ -2.5, -2, -0.25, 0, 0.75, 1, 3455.999, 8000.5 };
-    try std.testing.expectEqual(@floor(values), floor(values));
+    try std.testing.expectEqual(@floor(values), floorWithoutInstruction(values));
 }
 
 test "a frame without highlights does not animate" {

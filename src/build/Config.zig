@@ -375,15 +375,14 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
         try libVersion(b, versions, is_dep);
 
     // The install prefix is only known once the build runs, too late to
-    // write it into the files that launch Ghostty, so a build installing
-    // anywhere systemd doesn't search has to say where the executable goes.
+    // write it into the desktop file, so a build installing outside the
+    // launcher's PATH has to say where the executable goes.
     config.installed_exe_path = b.option(
         []const u8,
         "installed-exe-path",
         "Absolute path the ghostty executable will be installed at, written " ++
-            "into the Linux desktop, D-Bus and systemd files. If not specified, " ++
-            "they name the executable alone, which systemd only finds in " ++
-            "/usr/bin or /usr/local/bin.",
+            "into the Linux desktop file. If not specified, the file names the " ++
+            "executable alone.",
     );
     if (config.installed_exe_path) |exe_path| {
         if (!std.fs.path.isAbsolute(exe_path)) {
@@ -668,15 +667,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
             "simdutf",
         }) |dep| {
             _ = b.systemIntegrationOption(dep, .{ .default = false });
-        }
-
-        // These are dynamic libraries we default to true, preferring
-        // to use system packages over building and installing libs
-        // as they require additional ldconfig of library paths or
-        // patching the rpath of the program to discover the dynamic library
-        // at runtime
-        for (&[_][]const u8{"gtk4-layer-shell"}) |dep| {
-            _ = b.systemIntegrationOption(dep, .{ .default = true });
         }
     }
 
