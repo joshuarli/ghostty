@@ -395,7 +395,7 @@ fn prepareDamage(self: *Software, renderer: anytype, target: *Target) !Damage {
         target.height != self.height or
         rows != self.previous.rows or
         cols != self.previous.cols or
-        !std.meta.eql(self.previous_uniforms, renderer.uniforms) or
+        !std.meta.eql(withoutCursor(self.previous_uniforms), withoutCursor(renderer.uniforms)) or
         has_images or
         self.previous_had_images;
 
@@ -408,6 +408,11 @@ fn prepareDamage(self: *Software, renderer: anytype, target: *Target) !Damage {
     }
 
     self.diffRows(cells);
+    if (!std.meta.eql(self.previous_uniforms, renderer.uniforms)) {
+        // The cursor recolors only the text it covers.
+        self.markDirtyRow(self.previous_uniforms.cursor_pos[1]);
+        self.markDirtyRow(renderer.uniforms.cursor_pos[1]);
+    }
     try self.capture(cells);
     self.previous_uniforms = renderer.uniforms;
     self.previous_had_images = has_images;
@@ -416,6 +421,14 @@ fn prepareDamage(self: *Software, renderer: anytype, target: *Target) !Damage {
     if (self.damage_rects.items.len == 0) return .{ .rects = &.{} };
     if (self.damage_rects.items.len > 64) return .full;
     return .{ .rects = self.damage_rects.items };
+}
+
+fn withoutCursor(uniforms: Uniforms) Uniforms {
+    var result = uniforms;
+    result.cursor_pos = @splat(0);
+    result.cursor_color = @splat(0);
+    result.bools.cursor_wide = false;
+    return result;
 }
 
 fn ensureDirtyRows(self: *Software, rows: u32) !void {
@@ -628,6 +641,19 @@ test "damage tracks changed rows and clears when nothing changed" {
         .full => return error.UnexpectedFullDamage,
         .rects => |rects| try testing.expectEqual(@as(usize, 0), rects.len),
     }
+
+    // Moving the cursor redraws the rows it leaves and enters.
+    fake.uniforms.cursor_pos = .{ 0, 3 };
+    const entered = try sw.prepareDamage(&fake, &target);
+    try testing.expect(entered.intersects(0, 12, 8, 4));
+    try testing.expect(!entered.intersects(0, 0, 8, 8));
+    fake.uniforms.cursor_pos = .{ 1, 0 };
+    const left = try sw.prepareDamage(&fake, &target);
+    try testing.expect(left.intersects(0, 12, 8, 4));
+    try testing.expect(left.intersects(0, 0, 8, 4));
+
+    fake.uniforms.bg_color[0] +%= 1;
+    try testing.expectEqual(Damage.full, try sw.prepareDamage(&fake, &target));
 }
 
 test {
