@@ -32,8 +32,8 @@ the Wayland, xkbcommon or libffi packages. The default still uses the C
 libraries. Keep the Rust client opt-in until the Forge and Crabc toolchain
 qualifies the complete software build.
 
-- `connection.rs` exports the libwayland-client functions that zig-wayland
-  calls, over the protocol backend of the `wayland-client` crate that XTTY and
+- `connection.rs` exports the libwayland-client functions that Ghostty uses
+  through zig-wayland, over the protocol backend of the `wayland-client` crate that XTTY and
   the Tinyland launcher also use. The Zig frontend is the same in both builds.
   The library connects only to the compositor that the environment names, and
   one thread owns the display and every proxy. Mesa cannot use this display.

@@ -1,5 +1,5 @@
-//! The part of libwayland-client's C interface that zig-wayland calls, over the
-//! Rust protocol backend. Zig's bindings install one dispatcher for each proxy,
+//! The part of libwayland-client's C interface that Ghostty uses through
+//! zig-wayland, over the Rust protocol backend. Zig's bindings install one dispatcher for each proxy,
 //! so no listener needs a foreign function library.
 //!
 //! One thread owns the display and every proxy.
@@ -9,7 +9,7 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fmt::{self, Debug, Formatter};
 use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::{io, ptr, slice};
 
 use wayland_client::Connection;
@@ -58,7 +58,7 @@ struct Session {
 
 impl Session {
     fn events(&self) -> std::sync::MutexGuard<'_, VecDeque<Event>> {
-        self.events.lock().unwrap_or_else(PoisonError::into_inner)
+        self.events.lock().unwrap()
     }
 }
 
@@ -139,7 +139,7 @@ pub struct Display {
 
 impl Display {
     fn reading(&self) -> Option<ReadEventsGuard> {
-        self.reading.lock().unwrap_or_else(PoisonError::into_inner).take()
+        self.reading.lock().unwrap().take()
     }
 }
 
@@ -160,7 +160,7 @@ fn text(string: *const c_char) -> &'static str {
 fn describe(interface: &'static wl_interface) -> &'static Interface {
     static KNOWN: Mutex<Option<HashMap<usize, &'static Interface>>> = Mutex::new(None);
     let key = ptr::from_ref(interface).addr();
-    let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    let known = || KNOWN.lock().unwrap();
     if let Some(described) = known().get_or_insert_default().get(&key) {
         return described;
     }
@@ -378,7 +378,7 @@ extern "C" fn wl_display_connect(name: *const c_char) -> *mut Display {
 }
 
 /// # Safety
-/// Pass a live display once, after destroying its proxies.
+/// Pass a live display once, after destroying its proxies and outside its listeners.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn wl_display_disconnect(display: *mut Display) {
     // SAFETY: The caller passes the pointer that open returned.
@@ -389,30 +389,39 @@ unsafe extern "C" fn wl_display_disconnect(display: *mut Display) {
     drop(events);
 }
 
+/// # Safety
+/// Pass a live display.
 #[unsafe(no_mangle)]
-extern "C" fn wl_display_get_fd(display: &Display) -> RawFd {
+unsafe extern "C" fn wl_display_get_fd(display: &Display) -> RawFd {
     use std::os::fd::AsRawFd;
     display.session.connection.backend().poll_fd().as_raw_fd()
 }
 
 /// Returns -1 while events wait to be dispatched.
+///
+/// # Safety
+/// Pass a live display.
 #[unsafe(no_mangle)]
-extern "C" fn wl_display_prepare_read(display: &Display) -> c_int {
+unsafe extern "C" fn wl_display_prepare_read(display: &Display) -> c_int {
     if !display.session.events().is_empty() {
         return status(Err(io::Error::from_raw_os_error(11).into()));
     }
     let guard = display.session.connection.prepare_read();
-    *display.reading.lock().unwrap_or_else(PoisonError::into_inner) = guard;
+    *display.reading.lock().unwrap() = guard;
     0
 }
 
+/// # Safety
+/// Pass a live display.
 #[unsafe(no_mangle)]
-extern "C" fn wl_display_cancel_read(display: &Display) {
+unsafe extern "C" fn wl_display_cancel_read(display: &Display) {
     drop(display.reading());
 }
 
+/// # Safety
+/// Pass a live display.
 #[unsafe(no_mangle)]
-extern "C" fn wl_display_read_events(display: &Display) -> c_int {
+unsafe extern "C" fn wl_display_read_events(display: &Display) -> c_int {
     status(match display.reading().map(ReadEventsGuard::read) {
         Some(Err(WaylandError::Io(error))) if error.kind() == io::ErrorKind::WouldBlock => Ok(()),
         Some(result) => result.map(drop),
@@ -420,39 +429,55 @@ extern "C" fn wl_display_read_events(display: &Display) -> c_int {
     })
 }
 
+/// # Safety
+/// Pass a live display.
 #[unsafe(no_mangle)]
-extern "C" fn wl_display_dispatch_pending(display: &Display) -> c_int {
+unsafe extern "C" fn wl_display_dispatch_pending(display: &Display) -> c_int {
     status(dispatch(display))
 }
 
+/// # Safety
+/// Pass a live display.
 #[unsafe(no_mangle)]
-extern "C" fn wl_display_flush(display: &Display) -> c_int {
+unsafe extern "C" fn wl_display_flush(display: &Display) -> c_int {
     status(display.session.connection.flush())
 }
 
+/// # Safety
+/// Pass a live display.
 #[unsafe(no_mangle)]
-extern "C" fn wl_display_roundtrip(display: &Display) -> c_int {
+unsafe extern "C" fn wl_display_roundtrip(display: &Display) -> c_int {
     status(display.session.connection.roundtrip().and_then(|_| dispatch(display)))
 }
 
+/// # Safety
+/// Pass a live proxy.
 #[unsafe(no_mangle)]
-extern "C" fn wl_proxy_get_id(proxy: &Proxy) -> u32 {
+unsafe extern "C" fn wl_proxy_get_id(proxy: &Proxy) -> u32 {
     proxy.id().protocol_id()
 }
 
+/// # Safety
+/// Pass a live proxy.
 #[unsafe(no_mangle)]
-extern "C" fn wl_proxy_get_version(proxy: &Proxy) -> u32 {
+unsafe extern "C" fn wl_proxy_get_version(proxy: &Proxy) -> u32 {
     proxy.version
 }
 
+/// # Safety
+/// Pass a live proxy.
 #[unsafe(no_mangle)]
-extern "C" fn wl_proxy_get_user_data(proxy: &Proxy) -> *mut c_void {
+unsafe extern "C" fn wl_proxy_get_user_data(proxy: &Proxy) -> *mut c_void {
     proxy.listener.get().map_or(ptr::null_mut(), |listener| listener.data)
 }
 
 /// Returns -1 when the proxy already has a listener.
+///
+/// # Safety
+/// Pass a live proxy. The dispatcher must accept the implementation and data
+/// for as long as the proxy can receive events.
 #[unsafe(no_mangle)]
-extern "C" fn wl_proxy_add_dispatcher(
+unsafe extern "C" fn wl_proxy_add_dispatcher(
     proxy: &Proxy,
     dispatcher: Dispatcher,
     implementation: *const c_void,
@@ -576,9 +601,9 @@ mod tests {
     }
 
     fn listen(proxy: *const Proxy, seen: *mut Seen) {
-        // SAFETY: Tests pass live proxies.
-        let proxy = unsafe { &*proxy };
-        assert_eq!(wl_proxy_add_dispatcher(proxy, record, seen.cast(), ptr::null_mut()), 0);
+        // SAFETY: Tests pass live proxies, and a Seen that outlives them.
+        let added = unsafe { wl_proxy_add_dispatcher(&*proxy, record, seen.cast(), ptr::null_mut()) };
+        assert_eq!(added, 0);
     }
 
     fn connect() -> (UnixStream, *mut Display) {
@@ -601,10 +626,11 @@ mod tests {
 
     fn dispatch_all(display: *mut Display) {
         // SAFETY: Tests disconnect last.
-        let display = unsafe { &*display };
-        assert_eq!(wl_display_prepare_read(display), 0);
-        assert_eq!(wl_display_read_events(display), 0);
-        assert_eq!(wl_display_dispatch_pending(display), 0);
+        unsafe {
+            assert_eq!(wl_display_prepare_read(&*display), 0);
+            assert_eq!(wl_display_read_events(&*display), 0);
+            assert_eq!(wl_display_dispatch_pending(&*display), 0);
+        }
     }
 
     #[test]
@@ -617,7 +643,7 @@ mod tests {
             let sync = create(display.cast(), 0, callback, &[wl_argument { n: 0 }]);
             listen(sync, &raw mut seen);
             // SAFETY: The callback is live until its destruction below.
-            let id = wl_proxy_get_id(unsafe { &*sync });
+            let id = unsafe { wl_proxy_get_id(&*sync) };
             send(&mut server, id, 0, 7);
             send(&mut server, 1, 1, id);
             dispatch_all(display);
@@ -648,14 +674,14 @@ mod tests {
         let mut seen = Seen::new();
         listen(device, &raw mut seen);
         // SAFETY: The device is live.
-        let device_id = wl_proxy_get_id(unsafe { &*device });
+        let device_id = unsafe { wl_proxy_get_id(&*device) };
         let first = 0xff00_0000;
         send(&mut server, device_id, 0, first);
         dispatch_all(display);
         let (receiver, opcode, offer) = seen.pop().unwrap();
         assert_eq!((receiver, opcode), (device_id, 0));
         // SAFETY: The event handed over this proxy.
-        assert_eq!(wl_proxy_get_id(unsafe { &*offer }), first);
+        assert_eq!(unsafe { wl_proxy_get_id(&*offer) }, first);
         listen(offer, &raw mut seen);
         send(&mut server, first, 0, 9);
         dispatch_all(display);
