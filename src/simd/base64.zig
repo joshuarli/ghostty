@@ -33,10 +33,10 @@ pub fn decode(input: []const u8, output: []u8) error{Base64Invalid}![]const u8 {
         return output[0..@intCast(res)];
     }
 
-    return decodeScalar(input, output);
+    return decodeZig(input, output);
 }
 
-fn decodeScalar(
+fn decodeZig(
     input_raw: []const u8,
     output: []u8,
 ) error{Base64Invalid}![]const u8 {
@@ -44,15 +44,40 @@ fn decodeScalar(
     const size = maxLenScalar(input);
     if (size == 0) return "";
     assert(output.len >= size);
-    scalar_decoder.decode(
-        output,
-        scalarInput(input),
-    ) catch return error.Base64Invalid;
+    var consumed: usize = 0;
+    var written: usize = 0;
+    if (comptime (std.simd.suggestVectorLength(u8) orelse 0) >= 16) {
+        while (input.len - consumed >= 16) {
+            const block = try decodeBlock(input[consumed..][0..16].*);
+            output[written..][0..12].* = block;
+            consumed += 16;
+            written += 12;
+        }
+    }
+    scalar_decoder.decode(output[written..size], input[consumed..]) catch return error.Base64Invalid;
     return output[0..size];
 }
 
-/// For non-SIMD enabled builds, we trim the padding from the end of the
-/// base64 input in order to get identical output with the SIMD version.
+fn decodeBlock(bytes: @Vector(16, u8)) error{Base64Invalid}![12]u8 {
+    const Vec = @Vector(16, u8);
+    const upper = bytes -% @as(Vec, @splat('A'));
+    const lower = bytes -% @as(Vec, @splat('a'));
+    const digit = bytes -% @as(Vec, @splat('0'));
+    var values = @select(u8, upper < @as(Vec, @splat(26)), upper, @as(Vec, @splat(255)));
+    values = @select(u8, lower < @as(Vec, @splat(26)), lower +% @as(Vec, @splat(26)), values);
+    values = @select(u8, digit < @as(Vec, @splat(10)), digit +% @as(Vec, @splat(52)), values);
+    values = @select(u8, bytes == @as(Vec, @splat('+')), @as(Vec, @splat(62)), values);
+    values = @select(u8, bytes == @as(Vec, @splat('/')), @as(Vec, @splat(63)), values);
+    if (@reduce(.Max, values) > 63) return error.Base64Invalid;
+
+    const left = @shuffle(u8, values, undefined, [12]i32{ 0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14 });
+    const right = @shuffle(u8, values, undefined, [12]i32{ 1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15 });
+    return (left << @as(@Vector(12, u3), .{ 2, 4, 6, 2, 4, 6, 2, 4, 6, 2, 4, 6 })) |
+        (right >> @as(@Vector(12, u3), .{ 4, 2, 0, 4, 2, 0, 4, 2, 0, 4, 2, 0 }));
+}
+
+/// For the Zig decoder, trim the padding from the end of the
+/// base64 input to match simdutf.
 fn scalarInput(input: []const u8) []const u8 {
     var end = input.len;
     while (end > 0 and input[end - 1] == '=') end -= 1;
@@ -245,6 +270,36 @@ extern "c" fn ghostty_simd_base64_decode(
     len: usize,
     output: [*]u8,
 ) isize;
+
+test "base64 Zig in-place decode matches scalar across blocks and tails" {
+    const alphabet = std.base64.standard_alphabet_chars;
+    var encoded: [128]u8 = undefined;
+    for (&encoded, 0..) |*byte, i| byte.* = alphabet[i % alphabet.len];
+    var expected: [96]u8 = undefined;
+    for (0..encoded.len + 1) |len| {
+        const size = scalar_decoder.calcSizeForSlice(encoded[0..len]) catch continue;
+        try scalar_decoder.decode(expected[0..size], encoded[0..len]);
+        for (0..3) |pad| {
+            var buffer: [130]u8 = undefined;
+            @memcpy(buffer[0..len], encoded[0..len]);
+            @memset(buffer[len..][0..pad], '=');
+            const decoded = try decodeZig(buffer[0 .. len + pad], buffer[0..size]);
+            try std.testing.expectEqualSlices(u8, expected[0..size], decoded);
+        }
+    }
+    for (0..256) |value| {
+        const byte: u8 = @intCast(value);
+        for (16..32) |i| {
+            var buffer = encoded;
+            buffer[i] = byte;
+            const reference = scalar_decoder.decode(&expected, &buffer);
+            const actual = decodeZig(&buffer, buffer[0..expected.len]);
+            if (reference) |_| {
+                try std.testing.expectEqualSlices(u8, &expected, try actual);
+            } else |_| try std.testing.expectError(error.Base64Invalid, actual);
+        }
+    }
+}
 
 test "base64 maxLen" {
     const testing = std.testing;
