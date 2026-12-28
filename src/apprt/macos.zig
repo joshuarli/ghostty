@@ -557,12 +557,42 @@ fn viewClass() !objc.Class {
     return class;
 }
 
+fn options(command: []const [*:0]const u8, comptime check: bool) engine.Options {
+    const resources = objc.getClass("NSBundle").?.msgSend(Object, "mainBundle", .{}).msgSend(Object, "resourcePath", .{});
+    const database = resources.msgSend(Object, "stringByAppendingPathComponent:", .{string("terminfo")});
+    const argv = if (command.len == 0) &[_][*:0]const u8{ "/bin/sh", "-c", "exec ~/.local/bin/ish" } else command;
+    return .{
+        .abi_version = engine.abi_version,
+        .width = 960,
+        .height = 640,
+        .scale = 1,
+        .argv = argv.ptr,
+        .argc = argv.len,
+        .terminfo = if (check) null else database.msgSend(?[*:0]const u8, "fileSystemRepresentation", .{}),
+        .sound = !check,
+        .crt_effect = true,
+        .native_layer = true,
+        .wakeup = wake,
+        .userdata = null,
+    };
+}
+
+pub fn showConfig(alloc: std.mem.Allocator, writer: *std.Io.Writer) !void {
+    const pool = objc.AutoreleasePool.init();
+    defer pool.deinit();
+    var config = try engine.hostConfig(alloc, &options(&.{}, false));
+    defer config.deinit();
+    const formatter: @import("../config.zig").FileFormatter = .{ .alloc = alloc, .config = &config };
+    try formatter.format(writer);
+}
+
 pub fn run(command: []const [*:0]const u8, comptime check: bool) !void {
     const pool = objc.AutoreleasePool.init();
     defer pool.deinit();
     const app = objc.getClass("NSApplication").?.msgSend(Object, "sharedApplication", .{});
     _ = app.msgSend(bool, "setActivationPolicy:", .{@as(isize, if (check) 1 else 0)});
-    const frame = Rect.init(0, 0, 960, 640);
+    var opts = options(command, check);
+    const frame = Rect.init(0, 0, @floatFromInt(opts.width), @floatFromInt(opts.height));
     const window = objc.getClass("NSWindow").?.msgSend(Object, "alloc", .{}).msgSend(
         Object, "initWithContentRect:styleMask:backing:defer:", .{ frame, @as(usize, 15), @as(usize, 2), false },
     );
@@ -571,23 +601,11 @@ pub fn run(command: []const [*:0]const u8, comptime check: bool) !void {
     const view = (try viewClass()).msgSend(Object, "alloc", .{}).msgSend(Object, "initWithFrame:", .{frame});
     defer view.release();
     const scale = window.msgSend(f64, "backingScaleFactor", .{});
-    const resources = objc.getClass("NSBundle").?.msgSend(Object, "mainBundle", .{}).msgSend(Object, "resourcePath", .{});
-    const database = resources.msgSend(Object, "stringByAppendingPathComponent:", .{string("terminfo")});
+    opts.width = pixels(frame.size.width, scale);
+    opts.height = pixels(frame.size.height, scale);
+    opts.scale = @floatCast(scale);
     var session: ?*engine.Engine = null;
-    if (engine.ghostty_engine_new(&.{
-        .abi_version = engine.abi_version,
-        .width = pixels(frame.size.width, scale),
-        .height = pixels(frame.size.height, scale),
-        .scale = @floatCast(scale),
-        .argv = command.ptr,
-        .argc = command.len,
-        .terminfo = if (check) null else database.msgSend(?[*:0]const u8, "fileSystemRepresentation", .{}),
-        .sound = !check,
-        .crt_effect = true,
-        .native_layer = true,
-        .wakeup = wake,
-        .userdata = null,
-    }, &session) != .ok) return error.EngineInit;
+    if (engine.ghostty_engine_new(&opts, &session) != .ok) return error.EngineInit;
     defer engine.ghostty_engine_free(session.?);
     const board = objc.getClass("NSPasteboard").?.msgSend(Object, if (check) "pasteboardWithUniqueName" else "generalPasteboard", .{});
     defer if (check) board.msgSend(void, "releaseGlobally", .{});

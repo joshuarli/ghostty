@@ -171,7 +171,7 @@ pub const Engine = struct {
 /// from the user's files, so the same build and command behave the same
 /// everywhere. Every value goes through the argument parser because the config
 /// rebuilds itself by replaying arguments.
-fn hostConfig(gpa: std.mem.Allocator, opts: *const Options) !Config {
+pub fn hostConfig(gpa: std.mem.Allocator, opts: *const Options) !Config {
     var config = try Config.default(gpa);
     errdefer config.deinit();
 
