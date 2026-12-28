@@ -2,7 +2,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const ArenaAllocator = std.heap.ArenaAllocator;
-const shader_compilers = builtin.is_test or @import("build_options").renderer != .software;
+const shader_compilers = builtin.is_test or @import("build_options").shader_compilers;
 const glslang = if (shader_compilers) @import("glslang") else struct {};
 const spvcross = if (shader_compilers) @import("spirv_cross") else struct {};
 const configpkg = @import("../config.zig");
@@ -55,6 +55,12 @@ pub const Default = enum {
     user_file,
 };
 
+const embedded_glsl = @embedFile("shaders/black-phosphor-pulse.glsl");
+
+/// embedded_glsl as fromSource translates it, so that a program without the
+/// shader compilers can draw it.
+const embedded_msl = @embedFile("shaders/black-phosphor-pulse.metal");
+
 /// Load a set of shaders from files and convert them to the target
 /// format. The shader order is preserved.
 pub fn loadFromFiles(
@@ -75,12 +81,15 @@ pub fn loadFromFiles(
         .none => {},
         .embedded => {
             try list.ensureUnusedCapacity(alloc_gpa, 1);
-            list.appendAssumeCapacity(try fromSource(
-                alloc_gpa,
-                "black-phosphor-pulse.glsl",
-                @embedFile("shaders/black-phosphor-pulse.glsl"),
-                target,
-            ));
+            list.appendAssumeCapacity(switch (target) {
+                .msl => try alloc_gpa.dupeSentinel(u8, embedded_msl, 0),
+                .glsl => try fromSource(
+                    alloc_gpa,
+                    "black-phosphor-pulse.glsl",
+                    embedded_glsl,
+                    target,
+                ),
+            });
         },
         .user_file => if (defaultShaderPath(&default_buf)) |path| {
             default_item[0] = .{ .optional = path };
@@ -161,6 +170,8 @@ pub fn fromSource(
     src: []const u8,
     target: Target,
 ) ![:0]const u8 {
+    if (comptime !shader_compilers) return error.ShaderCompilersMissing;
+
     var arena = ArenaAllocator.init(alloc_gpa);
     defer arena.deinit();
     const alloc = arena.allocator();
@@ -483,6 +494,13 @@ test "custom shader selection uniform layout matches compiled GLSL" {
         }
         try testing.expect(found);
     }
+}
+
+test "the embedded Metal shader is the translated GLSL" {
+    const testing = std.testing;
+    const msl = try fromSource(testing.allocator, "embedded", embedded_glsl, .msl);
+    defer testing.allocator.free(msl);
+    try testing.expectEqualStrings(msl, embedded_msl);
 }
 
 test "spirv" {

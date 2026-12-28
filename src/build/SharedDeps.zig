@@ -262,8 +262,7 @@ pub fn add(
         }
     }
 
-    // Shader compilers are only needed by GPU renderers and their tests.
-    const shader_compilers = step.kind == .@"test" or self.config.renderer != .software;
+    const shader_compilers = step.kind == .@"test" or self.config.shaderCompilers();
 
     // Glslang
     if (shader_compilers) {

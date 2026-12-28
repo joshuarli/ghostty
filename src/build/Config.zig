@@ -582,6 +582,7 @@ pub fn addOptions(self: *const Config, step: *std.Build.Step.Options) !void {
     step.addOption(FontBackend, "font_backend", self.font_backend);
     step.addOption(RendererBackend, "renderer", self.renderer);
     step.addOption(ExeEntrypoint, "exe_entrypoint", self.exe_entrypoint);
+    step.addOption(bool, "shader_compilers", self.shaderCompilers());
 
     // Our version. We also add the string version so we don't need
     // to do any allocations at runtime. This has to be long enough to
@@ -662,6 +663,12 @@ pub fn fromOptions() Config {
         .renderer = std.meta.stringToEnum(RendererBackend, @tagName(options.renderer)).?,
         .exe_entrypoint = std.meta.stringToEnum(ExeEntrypoint, @tagName(options.exe_entrypoint)).?,
     };
+}
+
+/// Whether the program translates GLSL when it runs. The host profile draws
+/// only the effect that is compiled into it, already translated.
+pub fn shaderCompilers(self: *const Config) bool {
+    return self.renderer != .software and self.app_runtime != .host;
 }
 
 /// Whether release artifacts should omit frame pointers.

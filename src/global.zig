@@ -4,8 +4,7 @@ const build_config = @import("build_config.zig");
 const build_options = @import("build_options");
 const cli = @import("cli.zig");
 const internal_os = @import("os/main.zig");
-const shader_compilers = build_config.renderer != .software;
-const glslang = if (shader_compilers) @import("glslang") else struct {};
+const glslang = if (build_options.shader_compilers) @import("glslang") else struct {};
 const harfbuzz = @import("harfbuzz");
 const renderer = @import("renderer.zig");
 const apprt = @import("apprt.zig");
@@ -173,7 +172,7 @@ pub fn init(opts: InitOpts) !void {
     syncEnviron();
 
     // Initialize glslang for shader compilation.
-    if (comptime shader_compilers) try glslang.init();
+    if (comptime build_options.shader_compilers) try glslang.init();
 
     // Find our resources directory once for the app so every launch
     // hereafter can use this cached value.
