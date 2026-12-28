@@ -242,14 +242,31 @@ fn unfilter(comptime distance: usize, filter: u8, row: []u8, previous: ?[]const 
 }
 
 fn paeth(left: u8, above: u8, above_left: u8) u8 {
-    const a: i16 = left;
-    const b: i16 = above;
-    const c: i16 = above_left;
-    const from_left = @abs(b - c);
-    const from_above = @abs(a - c);
-    const from_above_left = @abs(a + b - 2 * c);
-    const above_or_corner = if (from_above <= from_above_left) above else above_left;
-    return if (from_left <= from_above and from_left <= from_above_left) left else above_or_corner;
+    const lo = @min(left, above);
+    const hi = @max(left, above);
+    // The corner wins only inside the middle third. At either
+    // boundary the PNG tie rule favors the horizontal or vertical neighbor.
+    const cutoff = 3 * @as(i16, above_left) - @as(i16, left) - above;
+    return if (cutoff <= lo) hi else if (cutoff >= hi) lo else above_left;
+}
+
+test "Paeth agrees with the PNG reference algorithm for every triple" {
+    for (0..256) |a| {
+        const left: i32 = @intCast(a);
+        for (0..256) |b| {
+            const above: i32 = @intCast(b);
+            for (0..256) |c| {
+                const corner: i32 = @intCast(c);
+                const p = left + above - corner;
+                const pa = @abs(p - left);
+                const pb = @abs(p - above);
+                const pc = @abs(p - corner);
+                const expected = if (pa <= pb and pa <= pc) a else if (pb <= pc) b else c;
+                const actual = paeth(@intCast(a), @intCast(b), @intCast(c));
+                if (actual != expected) return error.WrongPredictor;
+            }
+        }
+    }
 }
 
 /// Write each pixel of a row `step` pixels after the one before.
@@ -294,6 +311,10 @@ fn unpackSamples(
     step: usize,
 ) void {
     const channels = comptime color.channels();
+    if (color == .rgba and header.depth == 8 and step == 1) {
+        @memcpy(std.mem.sliceAsBytes(rgba[0..width]), row);
+        return;
+    }
     switch (header.depth) {
         inline 8, 16 => |depth| {
             const stride = depth / 8;
@@ -317,6 +338,23 @@ fn unpackSamples(
         },
         else => unreachable,
     }
+}
+
+test "PNG RGBA rows preserve straight alpha and skip other Adam7 pixels" {
+    const bytes = [_]u8{ 1, 2, 3, 0, 4, 5, 6, 128 };
+    const first: [4]u8 = bytes[0..4].*;
+    const second: [4]u8 = bytes[4..8].*;
+    const untouched: [4]u8 = @splat(255);
+    var output: [3][4]u8 = @splat(untouched);
+    var header: Header = .{ .width = 2, .height = 1, .depth = 8, .color = .rgba, .interlaced = false };
+    unpackRow(header, &.{}, &bytes, 2, &output, 1);
+    try std.testing.expectEqual([3][4]u8{ first, second, untouched }, output);
+
+    header.width = 3;
+    header.interlaced = true;
+    output = @splat(untouched);
+    unpackRow(header, &.{}, &bytes, 2, &output, 2);
+    try std.testing.expectEqual([3][4]u8{ first, untouched, second }, output);
 }
 
 /// Samples of fewer than 8 bits begin at the high bits of a byte.
