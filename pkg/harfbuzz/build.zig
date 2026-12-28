@@ -14,7 +14,6 @@ pub fn build(b: *std.Build) !void {
     const freetype_dep = b.dependency("freetype", .{
         .target = target,
         .optimize = optimize,
-        .@"enable-libpng" = true,
     });
 
     const harfbuzz_c_builder: HarfBuzzC = .{

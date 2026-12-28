@@ -453,8 +453,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
         for ([_][]const u8{
             "freetype",
             "harfbuzz",
-            "zlib",
-            "libpng",
             "oniguruma",
         }) |dep| {
             _ = b.systemIntegrationOption(dep, .{

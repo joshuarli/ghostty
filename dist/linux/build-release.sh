@@ -11,7 +11,7 @@ artifact=$2
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
 
 zig build -Dapp-runtime=wayland -Doptimize=ReleaseFast -Dstrip=true \
-    -Dcpu=baseline -fsys=freetype -fsys=harfbuzz -fsys=libpng -fsys=zlib
+    -Dcpu=baseline -fsys=freetype -fsys=harfbuzz
 
 bin=zig-out/bin/ghostty
 info=$(file "$bin")

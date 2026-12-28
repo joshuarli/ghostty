@@ -233,7 +233,6 @@ pub fn add(
     if (freetype) if (b.lazyDependency("freetype", .{
         .target = target,
         .optimize = optimize,
-        .@"enable-libpng" = true,
     })) |freetype_dep| {
         step.root_module.addImport(
             "freetype",
@@ -272,37 +271,6 @@ pub fn add(
                     harfbuzz_dep.artifact("harfbuzz").getEmittedBin(),
                 );
             }
-        }
-    }
-
-    // Libpng - Ghostty doesn't actually use this directly, its only used
-    // through Freetype, so we only need to add it to our static
-    // libs list if we're not using system integration. The dependencies
-    // will handle linking it.
-    if (freetype and !b.systemIntegrationOption("libpng", .{})) {
-        if (b.lazyDependency("libpng", .{
-            .target = target,
-            .optimize = optimize,
-        })) |libpng_dep| {
-            step.root_module.linkLibrary(libpng_dep.artifact("png"));
-            try static_libs.append(
-                b.allocator,
-                libpng_dep.artifact("png").getEmittedBin(),
-            );
-        }
-    }
-
-    // Zlib - same as libpng, only used through dependencies.
-    if (freetype and !b.systemIntegrationOption("zlib", .{})) {
-        if (b.lazyDependency("zlib", .{
-            .target = target,
-            .optimize = optimize,
-        })) |zlib_dep| {
-            step.root_module.linkLibrary(zlib_dep.artifact("z"));
-            try static_libs.append(
-                b.allocator,
-                zlib_dep.artifact("z").getEmittedBin(),
-            );
         }
     }
 
@@ -392,23 +360,8 @@ pub fn add(
         } else |_| {}
     }
 
-    // nothings/stb headers
-    try translate_c.addImportToModule(b, "stb_c", step.root_module, .{
-        .source = .{ .includes = .{ .files = &.{
-            .{ .path = "stb_image.h" },
-            .{ .path = "stb_image_resize.h" },
-        } } },
-        .target = target,
-        .optimize = optimize,
-        .include_paths = &.{b.path("src/stb")},
-    });
-
     // C files
     step.root_module.link_libc = true;
-    step.root_module.addIncludePath(b.path("src/stb"));
-    step.root_module.addCSourceFiles(.{
-        .files = &.{"src/stb/stb.c"},
-    });
 
     step.root_module.link_libcpp = true;
 

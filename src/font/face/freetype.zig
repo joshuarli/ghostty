@@ -8,7 +8,6 @@ const std = @import("std");
 const builtin = @import("builtin");
 const freetype = @import("freetype");
 const harfbuzz = @import("harfbuzz");
-const stb = @import("../../stb/main.zig");
 const assert = @import("../../quirks.zig").inlineAssert;
 const testing = std.testing;
 const Allocator = std.mem.Allocator;
@@ -468,7 +467,6 @@ pub const Face = struct {
 
         const metrics = opts.grid_metrics;
         const cell_width: f64 = @floatFromInt(metrics.cell_width);
-        const cell_height: f64 = @floatFromInt(metrics.cell_height);
 
         // Next we apply any constraints to get the final size of the glyph.
         const constraint = opts.constraint;
@@ -488,10 +486,10 @@ pub const Face = struct {
             opts.constraint_width,
         );
 
-        var width = glyph_size.width;
-        var height = glyph_size.height;
+        const width = glyph_size.width;
+        const height = glyph_size.height;
         var x = glyph_size.x;
-        var y = glyph_size.y;
+        const y = glyph_size.y;
 
         // We center all glyphs within the pixel-rounded and adjusted
         // cell width if it's larger than the face width, so that they
@@ -509,16 +507,6 @@ pub const Face = struct {
             //       a non-whole-pixel amount, it completely ruins the
             //       hinting.
             x += @round((cell_width - metrics.face_width) / 2);
-        }
-
-        // If this is a bitmap glyph, it will always render as full pixels,
-        // not fractional pixels, so we need to quantize its position and
-        // size accordingly to align to full pixels so we get good results.
-        if (glyph.*.format == freetype.c.FT_GLYPH_FORMAT_BITMAP) {
-            width = cell_width - @round(cell_width - width - x) - @round(x);
-            height = cell_height - @round(cell_height - height - y) - @round(y);
-            x = @round(x);
-            y = @round(y);
         }
 
         // Now we can render the glyph.
@@ -587,96 +575,6 @@ pub const Face = struct {
                 }
             },
 
-            freetype.c.FT_GLYPH_FORMAT_BITMAP => {
-                // If our glyph has a non-color bitmap, we need
-                // to convert it to dense 8bpp so that the scale
-                // operation works correctly.
-                switch (glyph.*.bitmap.pixel_mode) {
-                    freetype.c.FT_PIXEL_MODE_BGRA,
-                    freetype.c.FT_PIXEL_MODE_GRAY,
-                    => {},
-                    else => {
-                        // Make sure the slot owns its bitmap,
-                        // since we'll be modifying it here.
-                        if (freetype.c.FT_GlyphSlot_Own_Bitmap(glyph) != 0) {
-                            return error.BitmapHandlingError;
-                        }
-
-                        var converted: freetype.c.FT_Bitmap = undefined;
-                        freetype.c.FT_Bitmap_Init(&converted);
-                        if (freetype.c.FT_Bitmap_Convert(
-                            self.lib.lib.handle,
-                            &glyph.*.bitmap,
-                            &converted,
-                            1,
-                        ) != 0) {
-                            return error.BitmapHandlingError;
-                        }
-                        // Free the existing glyph bitmap and
-                        // replace it with the converted one.
-                        _ = freetype.c.FT_Bitmap_Done(
-                            self.lib.lib.handle,
-                            &glyph.*.bitmap,
-                        );
-                        glyph.*.bitmap = converted;
-                    },
-                }
-
-                const glyph_bitmap = glyph.*.bitmap;
-
-                // Round our target width and height
-                // as the size for our scaled bitmap.
-                const w: u32 = @intFromFloat(@round(width));
-                const h: u32 = @intFromFloat(@round(height));
-                const pitch = w * atlas.format.depth();
-
-                // Allocate a buffer for our scaled bitmap.
-                //
-                // We'll copy this to the original bitmap once we're
-                // done so we can free it at the end of this scope.
-                const buf = try alloc.alloc(u8, pitch * h);
-                defer alloc.free(buf);
-
-                // Resize
-                if (stb.stbir_resize_uint8(
-                    glyph_bitmap.buffer,
-                    @intCast(glyph_bitmap.width),
-                    @intCast(glyph_bitmap.rows),
-                    glyph_bitmap.pitch,
-                    buf.ptr,
-                    @intCast(w),
-                    @intCast(h),
-                    @intCast(pitch),
-                    atlas.format.depth(),
-                ) == 0) {
-                    // This should never fail because this is a
-                    // fairly straightforward in-memory operation...
-                    return error.GlyphResizeFailed;
-                }
-
-                const scaled_bitmap: freetype.c.FT_Bitmap = .{
-                    .buffer = buf.ptr,
-                    .width = @intCast(w),
-                    .rows = @intCast(h),
-                    .pitch = @intCast(pitch),
-                    .pixel_mode = glyph_bitmap.pixel_mode,
-                    .num_grays = glyph_bitmap.num_grays,
-                };
-
-                // Replace the bitmap's buffer and size info.
-                if (freetype.c.FT_Bitmap_Copy(
-                    self.lib.lib.handle,
-                    &scaled_bitmap,
-                    &bitmap,
-                ) != 0) {
-                    return error.BitmapHandlingError;
-                }
-
-                // Update the bearings to account for the new positioning.
-                glyph.*.bitmap_top = @intFromFloat(@floor(y - cell_baseline + height));
-                glyph.*.bitmap_left = @intFromFloat(@floor(x));
-            },
-
             else => |f| {
                 // Glyph formats are tags, so we can
                 // output a semi-readable error here.
@@ -696,21 +594,7 @@ pub const Face = struct {
             },
         }
 
-        // If this is a color glyph but we're trying to render it to the
-        // grayscale atlas, or vice versa, then we throw and error. Maybe
-        // in the future we could convert, but for now it should be fine.
-        switch (bitmap.pixel_mode) {
-            freetype.c.FT_PIXEL_MODE_GRAY => if (atlas.format != .grayscale) {
-                return error.WrongAtlas;
-            },
-            freetype.c.FT_PIXEL_MODE_BGRA => if (atlas.format != .bgra) {
-                return error.WrongAtlas;
-            },
-            else => {
-                log.warn("glyph={} pixel mode={}", .{ glyph_index, bitmap.pixel_mode });
-                @panic("unsupported pixel mode");
-            },
-        }
+        if (atlas.format != .grayscale) return error.WrongAtlas;
 
         // Our whole-pixel bearings for the final glyph.
         // The fractional portion will be included in the rasterized position.
@@ -1158,60 +1042,6 @@ test {
     }
 }
 
-test "color emoji" {
-    const alloc = testing.allocator;
-    const testFont = font.embedded.emoji;
-
-    var lib = try Library.init(alloc);
-    defer lib.deinit();
-
-    var atlas = try font.Atlas.init(alloc, 512, .bgra);
-    defer atlas.deinit(alloc);
-
-    var ft_font = try Face.init(
-        lib,
-        testFont,
-        .{ .size = .{ .points = 12, .xdpi = 96, .ydpi = 96 } },
-    );
-    defer ft_font.deinit();
-
-    _ = try ft_font.renderGlyph(
-        alloc,
-        &atlas,
-        ft_font.glyphIndex('🥸').?,
-        .{ .grid_metrics = font.Metrics.calc(ft_font.getMetrics()) },
-    );
-
-    // Make sure this glyph has color
-    {
-        try testing.expect(ft_font.hasColor());
-        const glyph_id = ft_font.glyphIndex('🥸').?;
-        try testing.expect(ft_font.isColorGlyph(glyph_id));
-    }
-}
-
-test "mono to bgra" {
-    const alloc = testing.allocator;
-    const testFont = font.embedded.emoji;
-
-    var lib = try Library.init(alloc);
-    defer lib.deinit();
-
-    var atlas = try font.Atlas.init(alloc, 512, .bgra);
-    defer atlas.deinit(alloc);
-
-    var ft_font = try Face.init(lib, testFont, .{ .size = .{ .points = 12, .xdpi = 72, .ydpi = 72 } });
-    defer ft_font.deinit();
-
-    // glyph 3 is mono in Noto
-    _ = try ft_font.renderGlyph(
-        alloc,
-        &atlas,
-        3,
-        .{ .grid_metrics = font.Metrics.calc(ft_font.getMetrics()) },
-    );
-}
-
 test "svg font table" {
     const alloc = testing.allocator;
     const testFont = font.embedded.julia_mono;
@@ -1226,215 +1056,4 @@ test "svg font table" {
     defer alloc.free(table);
 
     try testing.expectEqual(430, table.len);
-}
-
-const terminus_i =
-    \\........
-    \\........
-    \\...#....
-    \\...#....
-    \\........
-    \\..##....
-    \\...#....
-    \\...#....
-    \\...#....
-    \\...#....
-    \\...#....
-    \\..###...
-    \\........
-    \\........
-    \\........
-    \\........
-;
-// Including the newline
-const terminus_i_pitch = 9;
-
-test "bitmap glyph" {
-    const alloc = testing.allocator;
-    const testFont = font.embedded.terminus_ttf;
-
-    var lib = try Library.init(alloc);
-    defer lib.deinit();
-
-    var atlas = try font.Atlas.init(alloc, 512, .grayscale);
-    defer atlas.deinit(alloc);
-
-    // Any glyph at 12pt @ 96 DPI is a bitmap
-    var ft_font = try Face.init(lib, testFont, .{ .size = .{
-        .points = 12,
-        .xdpi = 96,
-        .ydpi = 96,
-    } });
-    defer ft_font.deinit();
-
-    // glyph 77 = 'i'
-    const glyph = try ft_font.renderGlyph(
-        alloc,
-        &atlas,
-        77,
-        .{ .grid_metrics = font.Metrics.calc(ft_font.getMetrics()) },
-    );
-
-    // should render crisp
-    try testing.expectEqual(8, glyph.width);
-    try testing.expectEqual(16, glyph.height);
-    for (0..glyph.height) |y| {
-        for (0..glyph.width) |x| {
-            const pixel = terminus_i[y * terminus_i_pitch + x];
-            try testing.expectEqual(
-                @as(u8, if (pixel == '#') 255 else 0),
-                atlas.data[(glyph.atlas_y + y) * atlas.size + (glyph.atlas_x + x)],
-            );
-        }
-    }
-}
-
-// Expected pixel pattern for Spleen 8x16 'A' (glyph index from char 'A')
-// Derived from BDF BITMAP data: 00,00,7C,C6,C6,C6,FE,C6,C6,C6,C6,C6,00,00,00,00
-const spleen_A =
-    \\........
-    \\........
-    \\.#####..
-    \\##...##.
-    \\##...##.
-    \\##...##.
-    \\#######.
-    \\##...##.
-    \\##...##.
-    \\##...##.
-    \\##...##.
-    \\##...##.
-    \\........
-    \\........
-    \\........
-    \\........
-;
-// Including the newline
-const spleen_A_pitch = 9;
-// Test parameters for bitmap font tests
-const spleen_test_point_size = 12;
-const spleen_test_dpi = 96;
-
-test "bitmap glyph BDF" {
-    const alloc = testing.allocator;
-    const testFont = font.embedded.spleen_bdf;
-
-    var lib = try Library.init(alloc);
-    defer lib.deinit();
-
-    var atlas = try font.Atlas.init(alloc, 512, .grayscale);
-    defer atlas.deinit(alloc);
-
-    // Spleen 8x16 is a pure bitmap font at 16px height
-    var ft_font = try Face.init(lib, testFont, .{ .size = .{
-        .points = spleen_test_point_size,
-        .xdpi = spleen_test_dpi,
-        .ydpi = spleen_test_dpi,
-    } });
-    defer ft_font.deinit();
-
-    // Get glyph index for 'A'
-    const glyph_index = ft_font.glyphIndex('A') orelse return error.GlyphNotFound;
-
-    const glyph = try ft_font.renderGlyph(
-        alloc,
-        &atlas,
-        glyph_index,
-        .{ .grid_metrics = font.Metrics.calc(ft_font.getMetrics()) },
-    );
-
-    // Verify dimensions match Spleen 8x16
-    try testing.expectEqual(8, glyph.width);
-    try testing.expectEqual(16, glyph.height);
-
-    // Verify pixel-perfect rendering
-    for (0..glyph.height) |y| {
-        for (0..glyph.width) |x| {
-            const pixel = spleen_A[y * spleen_A_pitch + x];
-            try testing.expectEqual(
-                @as(u8, if (pixel == '#') 255 else 0),
-                atlas.data[(glyph.atlas_y + y) * atlas.size + (glyph.atlas_x + x)],
-            );
-        }
-    }
-}
-
-test "bitmap glyph PCF" {
-    const alloc = testing.allocator;
-    const testFont = font.embedded.spleen_pcf;
-
-    var lib = try Library.init(alloc);
-    defer lib.deinit();
-
-    var atlas = try font.Atlas.init(alloc, 512, .grayscale);
-    defer atlas.deinit(alloc);
-
-    var ft_font = try Face.init(lib, testFont, .{ .size = .{
-        .points = spleen_test_point_size,
-        .xdpi = spleen_test_dpi,
-        .ydpi = spleen_test_dpi,
-    } });
-    defer ft_font.deinit();
-
-    const glyph_index = ft_font.glyphIndex('A') orelse return error.GlyphNotFound;
-
-    const glyph = try ft_font.renderGlyph(
-        alloc,
-        &atlas,
-        glyph_index,
-        .{ .grid_metrics = font.Metrics.calc(ft_font.getMetrics()) },
-    );
-
-    try testing.expectEqual(8, glyph.width);
-    try testing.expectEqual(16, glyph.height);
-
-    for (0..glyph.height) |y| {
-        for (0..glyph.width) |x| {
-            const pixel = spleen_A[y * spleen_A_pitch + x];
-            try testing.expectEqual(
-                @as(u8, if (pixel == '#') 255 else 0),
-                atlas.data[(glyph.atlas_y + y) * atlas.size + (glyph.atlas_x + x)],
-            );
-        }
-    }
-}
-
-test "bitmap glyph OTB" {
-    const alloc = testing.allocator;
-    const testFont = font.embedded.spleen_otb;
-
-    var lib = try Library.init(alloc);
-    defer lib.deinit();
-
-    var atlas = try font.Atlas.init(alloc, 512, .grayscale);
-    defer atlas.deinit(alloc);
-
-    var ft_font = try Face.init(lib, testFont, .{ .size = .{
-        .points = spleen_test_point_size,
-        .xdpi = spleen_test_dpi,
-        .ydpi = spleen_test_dpi,
-    } });
-    defer ft_font.deinit();
-
-    const glyph_index = ft_font.glyphIndex('A') orelse return error.GlyphNotFound;
-
-    const glyph = try ft_font.renderGlyph(
-        alloc,
-        &atlas,
-        glyph_index,
-        .{ .grid_metrics = font.Metrics.calc(ft_font.getMetrics()) },
-    );
-
-    try testing.expectEqual(8, glyph.width);
-    try testing.expectEqual(16, glyph.height);
-
-    for (0..glyph.height) |y| {
-        for (0..glyph.width) |x| {
-            const pixel = spleen_A[y * spleen_A_pitch + x];
-            try testing.expectEqual(
-                @as(u8, if (pixel == '#') 255 else 0),
-                atlas.data[(glyph.atlas_y + y) * atlas.size + (glyph.atlas_x + x)],
-            );
-        }
-    }
 }

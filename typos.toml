@@ -8,7 +8,6 @@ extend-exclude = [
   # vendored code
   "vendor/*",
   "pkg/*",
-  "src/stb/*",
   # "grey" color names are valid
   "src/terminal/res/rgb.txt",
   # Do not self-check
@@ -16,7 +15,6 @@ extend-exclude = [
   # Fonts
   "*.ttf",
   "*.otf",
-  "*.bdf",
   # Images
   "*.png",
   "*.ico",
