@@ -18,11 +18,13 @@ forge=$(cd "${FORGE:?expected the Forge checkout}" && pwd)
 test -s "${PLUGIN:?expected the matching Forge backend}"
 FORGE_OUT=$(cd "${FORGE_SYSROOT:?expected the Forge crabc-abort product}" && pwd)
 export FORGE_OUT CRABC_LIB="$FORGE_OUT/crabc" FORGE_DEPS="$FORGE_OUT/lib/rustlib/$TARGET/lib"
-test -d "$FORGE_DEPS" && test -s "$CRABC_LIB/libc.a"
+test -d "$FORGE_DEPS"
+test -s "$CRABC_LIB/libc.a"
 RUSTC=$(rustup which rustc)
 export RUSTC PATH="${RUSTC%/*}:$PATH"
-FORGE_TOOLS="$(rustc --print sysroot)/lib/rustlib/$(rustc --print host-tuple)/bin"
-export FORGE_TOOLS
+toolchain=$(rustc --print sysroot)
+host=$(rustc --print host-tuple)
+export FORGE_TOOLS="$toolchain/lib/rustlib/$host/bin"
 
 mkdir "${1:?expected a new output directory}"
 dest=$(cd "$1" && pwd)
