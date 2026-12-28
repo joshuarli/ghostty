@@ -53,6 +53,8 @@ static int tick(void *data)
 {
 	(void)data;
 	if (strcmp(scenario, "ime") != 0) {
+		if (buffer_res)
+			fprintf(stderr, "FAKE buffer format %u\n", wl_shm_buffer_get_format(wl_shm_buffer_get(buffer_res)));
 		fprintf(stderr, "FAKE terminating\n");
 		wl_display_terminate(display);
 		return 0;

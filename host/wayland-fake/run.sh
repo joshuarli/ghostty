@@ -7,8 +7,8 @@
 #             preedit renders, committed text reaches the PTY, disable on leave.
 #   die       the compositor vanishes mid-session; Ghostty must exit with an error,
 #             not abort.
-#   no-abgr   the compositor does not advertise ABGR8888; Ghostty must refuse to
-#             start with that reason.
+#   no-abgr   the compositor does not advertise ABGR8888; Ghostty must draw with
+#             ARGB8888, which is format 0.
 #
 # Needs cc, wayland-scanner, and the wayland-server development files. Protocol
 # XML comes from the pinned wayland-protocols dependency in zig-pkg.
@@ -17,8 +17,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 work=$repo/.work/wayland-fake
 ghostty=${1:-$repo/zig-out/bin/ghostty}
-pkg_hash=$(jaq -r 'to_entries[] | select(.value.name == "wayland_protocols") | .key' "$repo/build.zig.zon.json" | head -n 1)
-protocols=$repo/zig-pkg/$pkg_hash
+pkg_hash=$(awk -F'"' '/\.wayland_protocols = / { found = 1 } found && /\.hash = / { print $2; exit }' "$repo/build.zig.zon")
+protocols=$repo/zig-pkg/${pkg_hash:?no wayland_protocols hash in build.zig.zon}
 wayland_xml=$(pkg-config --variable=pkgdatadir wayland-scanner)/wayland.xml
 
 log() { echo "run.sh: $*" >&2; }
@@ -90,8 +90,7 @@ scenario_die() {
 scenario_no_abgr() {
 	start no-abgr
 	run_client -e sleep 60
-	[ "$status" -eq 1 ] || die "no-abgr: expected exit status 1, got $status"
-	need 'NoShmAbgr8888' "$dir/ghostty.log" "no-abgr: refusal reason not reported"
+	need 'FAKE buffer format 0' "$dir/compositor.log" "no-abgr: no ARGB8888 frame"
 	refuse panic "$dir/ghostty.log" "no-abgr: ghostty panicked"
 	log "no-abgr: PASS"
 }
