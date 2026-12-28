@@ -225,7 +225,7 @@ pub fn fromSource(
 /// compiled and linked.
 pub fn glslFromShader(writer: *std.Io.Writer, src: []const u8) !void {
     const prefix = @embedFile("shaders/shadertoy_prefix.glsl");
-    try writer.writeAll(prefix);
+    try writer.writeAll("#version 430 core\n" ++ prefix);
     try writer.writeAll("\n\n");
     try writer.writeAll(src);
 }

@@ -28,7 +28,7 @@ const log = std.log.scoped(.engine);
 pub const std_options = @import("main_ghostty.zig").std_options;
 
 /// Changes whenever a function signature or struct layout here changes.
-pub const abi_version: u32 = 6;
+pub const abi_version: u32 = 7;
 
 pub const Status = enum(c_int) {
     ok = 0,
@@ -57,11 +57,16 @@ pub const Options = extern struct {
     terminfo: ?[*:0]const u8,
     /// Play key sounds and answer ghostty mute. The host plays the macOS bell.
     sound: bool,
-    /// Draw the CRT effect. Without it frames hold plain terminal pixels.
+    /// Draw the embedded CRT effect. Mutually exclusive with metal_source.
     crt_effect: bool,
+    /// Optional UTF-8 Metal fragment program with the ShaderToy bindings and
+    /// main0 entry point. Copied during creation. Metal targets only.
+    metal_source: ?[*:0]const u8 = null,
     /// Draw into the layer that ghostty_engine_layer returns, and return no
     /// frames. Only the Metal renderer has one.
     native_layer: bool,
+    /// Extra shader redraws: 0 disabled, 1 focused, 2 always.
+    shader_animation: u8 = 1,
     wakeup: ?*const fn (?*anyopaque) callconv(.c) void,
     userdata: ?*anyopaque,
 };
@@ -138,10 +143,15 @@ pub const Engine = struct {
         {
             var config = try hostConfig(alloc, opts);
             errdefer config.deinit();
+            const source = if (opts.metal_source) |ptr|
+                try config.arenaAlloc().dupeSentinel(u8, std.mem.span(ptr), 0)
+            else
+                null;
             self.app.init(core_app, config, if (opts.wakeup) |func| .{
                 .func = func,
                 .userdata = opts.userdata,
             } else null, opts.sound);
+            self.app.metal_source = source;
         }
         errdefer self.app.terminate();
 
@@ -190,6 +200,12 @@ pub fn hostConfig(gpa: std.mem.Allocator, opts: *const Options) !Config {
         if (opts.native_layer) "--window-vsync=true" else "--window-vsync=false",
         if (opts.native_layer) "--window-colorspace=srgb" else "--window-colorspace=display-p3",
         if (opts.crt_effect) "--crt-effect=true" else "--crt-effect=false",
+        switch (opts.shader_animation) {
+            0 => "--custom-shader-animation=false",
+            1 => "--custom-shader-animation=true",
+            2 => "--custom-shader-animation=always",
+            else => return error.InvalidAnimation,
+        },
     });
     const terminfo: ?[]const u8 = if (opts.terminfo) |dir|
         try std.fmt.allocPrint(gpa, "--env=TERMINFO={s}", .{dir})
@@ -239,10 +255,15 @@ export fn ghostty_engine_layout(len: *usize) [*]const u32 {
 pub export fn ghostty_engine_new(opts: *const Options, out: *?*Engine) Status {
     out.* = null;
     if (opts.abi_version != abi_version or
+        opts.shader_animation > 2 or
         (opts.native_layer and build_config.renderer != .metal) or
         opts.width == 0 or opts.height == 0 or
         (opts.argc > 0 and opts.argv == null) or
         !(std.math.isFinite(opts.scale) and opts.scale > 0)) return .invalid_argument;
+    if (opts.metal_source) |ptr| {
+        if (build_config.renderer != .metal or opts.crt_effect or ptr[0] == 0 or
+            !std.unicode.utf8ValidateSlice(std.mem.span(ptr))) return .invalid_argument;
+    }
     if (live.swap(true, .acq_rel)) return .already_exists;
 
     global.init(.{ .c = .{
@@ -274,6 +295,7 @@ pub export fn ghostty_engine_free(engine: *Engine) void {
 
 /// Process pending engine messages. Call after each wakeup.
 pub export fn ghostty_engine_tick(engine: *Engine) Status {
+    if (engine.app.metal_failed.load(.acquire)) return .failed;
     engine.core_app.tick() catch |err| {
         log.err("tick failed err={}", .{err});
         return .failed;

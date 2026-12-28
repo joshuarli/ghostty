@@ -269,6 +269,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
 
         /// Whether or not we have custom shaders.
         has_custom_shaders: bool = false,
+        shader_host: ?*apprt.host.App = null,
 
         /// Our shader pipelines.
         shaders: Shaders,
@@ -698,7 +699,11 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             );
             errdefer api.deinit();
 
-            const configured_custom_shaders = options.config.custom_shaders.value.items.len > 0;
+            const host_metal_source = if (comptime apprt.runtime == apprt.host and supports_custom_shaders)
+                options.rt_surface.app.metal_source
+            else
+                null;
+            const configured_custom_shaders = host_metal_source != null or options.config.custom_shaders.value.items.len > 0;
             if (configured_custom_shaders and !supports_custom_shaders) {
                 log.warn("custom shaders are unsupported by this renderer; ignoring them", .{});
             }
@@ -804,6 +809,10 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 .api = api,
                 .swap_chain = null,
                 .has_custom_shaders = has_custom_shaders,
+                .shader_host = if (comptime apprt.runtime == apprt.host)
+                    if (host_metal_source != null) options.rt_surface.app else null
+                else
+                    null,
                 .reinitialize_shaders = true,
                 // Shaders are initialized lazily on the render thread.
                 .shaders = .uninit,
@@ -858,7 +867,9 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
 
             // Load our custom shaders. Backends such as software rasterization
             // deliberately do not compile GLSL.
-            const custom_shaders: []const [:0]const u8 = if (comptime supports_custom_shaders)
+            const custom_shaders: []const [:0]const u8 = if (self.shader_host) |host|
+                &.{host.metal_source.?}
+            else if (comptime supports_custom_shaders)
                 shadertoy.loadFromFiles(
                     arena_alloc,
                     self.config.custom_shaders,
@@ -886,6 +897,15 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
 
             self.shaders = shaders;
             self.has_custom_shaders = has_custom_shaders;
+            if (comptime apprt.runtime == apprt.host and supports_custom_shaders) {
+                if (self.shader_host) |host| {
+                    if (shaders.post_pipelines.len == 0) {
+                        self.has_custom_shaders = false;
+                        host.metal_failed.store(true, .release);
+                        host.wakeup();
+                    }
+                }
+            }
         }
 
         /// Callback called by renderer.Thread when it begins.

@@ -136,6 +136,10 @@ pub fn build(b: *std.Build) !void {
     if (config.app_runtime == .host) {
         if (config.target.result.os.tag == .macos and config.target.result.cpu.arch == .aarch64 and config.renderer == .metal) {
             if (resources) |v| try @import("src/build/AppKit.zig").add(b, &deps, v.terminfo_source);
+            b.getInstallStep().dependOn(&b.addInstallFile(
+                b.path("src/renderer/shaders/shadertoy_prefix.glsl"),
+                "share/shadertoy_prefix.glsl",
+            ).step);
         }
         const engine = try buildpkg.GhosttyLib.initStatic(b, &deps);
         engine.install("libghostty-engine.a");

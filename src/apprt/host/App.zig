@@ -25,6 +25,9 @@ pub const Wakeup = struct {
 
 core_app: *CoreApp,
 config: Config,
+/// Owned by the configuration arena, which outlives the renderer thread.
+metal_source: ?[:0]const u8 = null,
+metal_failed: std.atomic.Value(bool) = .init(false),
 wake: ?Wakeup,
 
 /// Total bells rung since creation.

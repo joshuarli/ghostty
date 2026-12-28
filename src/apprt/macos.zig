@@ -605,6 +605,26 @@ pub fn run(command: []const [*:0]const u8, comptime check: bool) !void {
     opts.height = pixels(frame.size.height, scale);
     opts.scale = @floatCast(scale);
     var session: ?*engine.Engine = null;
+    if (check) {
+        var bad = opts;
+        bad.abi_version = 6;
+        if (engine.ghostty_engine_new(&bad, &session) != .invalid_argument or session != null)
+            return error.StaleAbiAccepted;
+        bad = opts;
+        bad.shader_animation = 3;
+        if (engine.ghostty_engine_new(&bad, &session) != .invalid_argument or session != null)
+            return error.InvalidAnimationAccepted;
+        bad = opts;
+        bad.metal_source = "custom";
+        if (engine.ghostty_engine_new(&bad, &session) != .invalid_argument or session != null)
+            return error.ConflictingEffects;
+        bad.crt_effect = false;
+        for ([_][*:0]const u8{ "", "\xff" }) |source| {
+            bad.metal_source = source;
+            if (engine.ghostty_engine_new(&bad, &session) != .invalid_argument or session != null)
+                return error.InvalidShaderAccepted;
+        }
+    }
     if (engine.ghostty_engine_new(&opts, &session) != .ok) return error.EngineInit;
     defer engine.ghostty_engine_free(session.?);
     const board = objc.getClass("NSPasteboard").?.msgSend(Object, if (check) "pasteboardWithUniqueName" else "generalPasteboard", .{});
