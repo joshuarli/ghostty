@@ -20,6 +20,37 @@ size: apprt.SurfaceSize,
 content_scale: apprt.ContentScale,
 cursor_pos: apprt.CursorPos,
 pending_frame: ?renderer.Renderer.ExportedFrame,
+refused: ?RefusedPaste = null,
+reading_paste: bool = false,
+repeating_key: bool = false,
+
+const RefusedPaste = struct {
+    text: []const u8,
+    expires_ms: i64,
+
+    fn matches(self: RefusedPaste, text: []const u8, now_ms: i64) bool {
+        return now_ms < self.expires_ms and std.mem.eql(u8, self.text, text);
+    }
+};
+
+fn nowMs() i64 {
+    return std.Io.Timestamp.now(global.io(), .awake).toMilliseconds();
+}
+
+fn clearRefusal(self: *Surface) void {
+    const refused = self.refused orelse return;
+    self.app.core_app.alloc.free(refused.text);
+    self.refused = null;
+    if (self.window) |win| win.toplevel.setTitle(self.title orelse "Ghostty");
+}
+
+pub fn pasteTimeout(self: *Surface) i32 {
+    const refused = self.refused orelse return -1;
+    const remaining = refused.expires_ms - nowMs();
+    if (remaining > 0) return @intCast(remaining);
+    self.clearRefusal();
+    return -1;
+}
 
 pub fn init(self: *Surface, app: *ApprtApp) !void {
     self.* = .{
@@ -71,6 +102,7 @@ pub fn init(self: *Surface, app: *ApprtApp) !void {
 }
 
 pub fn deinit(self: *Surface) void {
+    self.clearRefusal();
     if (self.app.conn) |conn| {
         if (conn.clipboardState()) |clipboard| clipboard.cancel(self);
     }
@@ -135,9 +167,13 @@ pub fn clipboardRequest(
     const clipboard = conn.clipboardState() orelse return .unsupported;
 
     switch (state) {
-        .paste, .osc_52_read => {
-            return clipboard.read(state, self, clipboardReadComplete);
+        .paste => {
+            if (self.repeating_key or self.reading_paste) return .unavailable;
+            const result = try clipboard.read(state, self, clipboardReadComplete);
+            self.reading_paste = result == .started;
+            return result;
         },
+        .osc_52_read => return clipboard.read(state, self, clipboardReadComplete),
         .list => {
             const mimes = clipboard.list() orelse return .unavailable;
             const alloc = self.app.core_app.alloc;
@@ -165,7 +201,7 @@ pub fn setClipboard(
     confirm: bool,
 ) !void {
     if (clipboard_type != .standard) return;
-    _ = confirm;
+    if (confirm) return error.UnauthorizedPaste;
 
     const conn = self.app.conn orelse return error.NoWaylandConnection;
     const clipboard = conn.clipboardState() orelse return error.ClipboardUnavailable;
@@ -178,15 +214,31 @@ fn clipboardReadComplete(
     data: [:0]const u8,
 ) void {
     const self: *Surface = @ptrCast(@alignCast(ud orelse return));
+    const confirmed = if (req == .paste) paste: {
+        self.reading_paste = false;
+        const refused = self.refused orelse break :paste false;
+        defer self.clearRefusal();
+        break :paste refused.matches(data, nowMs());
+    } else false;
     self.core_surface.completeClipboardRequest(req, .{
         .contents = &.{.{ .mime = "text/plain", .data = data }},
-        .confirmed = true,
+        .confirmed = confirmed,
     }) catch |err| {
+        if (err == error.UnsafePaste and req == .paste) {
+            self.refused = .{
+                .text = self.app.core_app.alloc.dupe(u8, data) catch return,
+                .expires_ms = nowMs() + 5000,
+            };
+            if (self.window) |win| win.toplevel.setTitle("This text could run a command. Paste again to confirm.");
+            return;
+        }
         log.warn("complete clipboard read failed err={}", .{err});
     };
 }
 
 pub fn handleKey(self: *Surface, event: input.KeyEvent) bool {
+    self.repeating_key = event.action == .repeat;
+    defer self.repeating_key = false;
     const effect = self.core_surface.keyCallback(event) catch |err| {
         log.warn("key callback failed err={}", .{err});
         return false;
@@ -263,6 +315,13 @@ pub fn handleCursor(self: *Surface, x: f64, y: f64, mods: input.Mods) void {
 }
 
 pub fn handleFocus(self: *Surface, focused: bool) void {
+    if (!focused) {
+        self.clearRefusal();
+        if (self.app.conn) |conn| {
+            if (conn.clipboardState()) |clipboard| clipboard.cancel(self);
+        }
+        self.reading_paste = false;
+    }
     self.core_surface.focusCallback(focused) catch |err| {
         log.warn("focus failed err={}", .{err});
     };
@@ -282,6 +341,16 @@ pub fn setTitle(self: *Surface, title: [:0]const u8) void {
     const alloc = self.app.core_app.alloc;
     if (self.title) |v| alloc.free(v);
     self.title = alloc.dupeSentinel(u8, title, 0) catch null;
+    if (self.refused == null) {
+        if (self.window) |win| win.toplevel.setTitle(self.title orelse "Ghostty");
+    }
+}
+
+test "paste confirmation requires identical bytes before expiry" {
+    const refusal: RefusedPaste = .{ .text = "echo hello\n", .expires_ms = 5000 };
+    try std.testing.expect(refusal.matches("echo hello\n", 4999));
+    try std.testing.expect(!refusal.matches("echo goodbye\n", 4999));
+    try std.testing.expect(!refusal.matches("echo hello\n", 5000));
 }
 
 pub fn updateSize(self: *Surface, width: u32, height: u32) void {

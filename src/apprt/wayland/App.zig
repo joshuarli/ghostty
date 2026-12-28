@@ -81,7 +81,7 @@ pub fn run(self: *App) !void {
     try self.newWindow();
     const conn = self.conn.?;
     while (self.running) {
-        try conn.wait(-1);
+        try conn.wait(if (self.surface) |s| s.pasteTimeout() else -1);
         try self.core_app.tick();
         conn.refreshInputMethod();
         if (self.surface) |s| {
@@ -176,8 +176,14 @@ pub fn performAction(
     comptime action: apprt.Action.Key,
     value: apprt.Action.Value(action),
 ) !bool {
-    _ = target;
     switch (action) {
+        .set_title => {
+            switch (target) {
+                .app => return false,
+                .surface => |surface| surface.rt_surface.setTitle(value.title),
+            }
+            return true;
+        },
         .quit, .close_all_windows => {
             self.running = false;
             return true;
@@ -206,7 +212,6 @@ pub fn performAction(
             return false;
         },
     }
-    _ = value;
 }
 
 fn onKey(ud: ?*anyopaque, event: input.KeyEvent) bool {
