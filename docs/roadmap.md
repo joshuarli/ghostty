@@ -23,7 +23,7 @@ This is the single plan for this repository: all current and future work, and th
 
 ### Handoff (2026-12-27, evening)
 
-**Landed on main** (through `ec2dbee3a0`): the Windows process paths are gone, so DB1's platform deletion is done. DB5D is done: no native scrollback, history or search. DB4 is done: Ghostty draws only with the embedded font and has no font discovery, Fontconfig or libxml2. Linux CI runs on pushes to main and `work/no-c`, pull requests and manual dispatch. XTTY's CI also runs the four-terminal comparison, which now covers frames and a tmux session. XTTY at `3bc18714` pins `33a8bdbe92`.
+**Landed on main** (through `ec2dbee3a0`): the Windows process paths are gone, so DB1's platform deletion is done. DB5D is done: no native scrollback, history or search. DB4 is done: Ghostty draws only with the embedded font and has no font discovery, Fontconfig or libxml2. Linux CI runs on pushes to main and `work/no-c`, pull requests and manual dispatch. XTTY's CI also runs the four-terminal comparison, which now covers frames and a tmux session. [XTTY PR 3](https://github.com/laputa-systems/xtty/pull/3) pins `3fca55a63`.
 
 **The `work/no-c` cut** includes main. It removes unused CLI commands (part of DB5G) and removes stb, libpng, zlib, Oniguruma and Wuffs. Zig handles bitmap glyphs, PNG decoding, mute transport and Linux text rendering. The macOS engine uses pretranslated Metal for the personal CRT shader. Each commit message has its own evidence.
 
@@ -35,9 +35,9 @@ At `cc59a113b`, the Alpine aarch64 OpenGL ReleaseFast and host engine builds pas
 
 Next, in order:
 
-1. Verify that origin/main contains the qualified `work/no-c` tip. Keep the push trigger for further qualification on that branch.
-2. Move XTTY's `engine.lock` by pull request there, after `make engine test` on macOS and `scripts/test-linux.sh` and `scripts/qualify.sh` on both Linux architectures.
-3. Continue XT6. C and C++ left after the branch: glslang and SPIRV-Cross for runtime GLSL in standalone macOS Ghostty, simdutf, Highway and `src/simd/*.cpp` in standalone builds, libwayland-client and xkbcommon in the native Linux frontend, glad for OpenGL, and two shims in `pkg/macos`.
+1. `work/no-c` landed at `3fca55a63` after the [push gate](https://github.com/joshuarli/ghostty/actions/runs/52224370070).
+2. Keep XTTY on the qualified engine until the follow-up branches pass their own comparison.
+3. Continue XT6. C and C++ left after the branch: glslang and SPIRV-Cross for runtime GLSL in standalone macOS Ghostty, simdutf, Highway and `src/simd/*.cpp` in standalone builds, libwayland-client and xkbcommon in the native Linux frontend, glad for OpenGL, and the `os_log_with_type` macro shim in `pkg/macos/os/zig_macos.c`. The CoreText bounds wrapper was unused. `cd pkg/macos && zig build test -Doptimize=ReleaseSafe` checks the direct call against typographic measurements.
 4. Wave 3 as in **Sequence**: DB2, DB5F and the rest of DB5G. DB5I waits for Linux hardware. Then DB6 and DB7, with a 24-hour soak for each release target.
 
 **Shared priorities after the pin**
@@ -46,7 +46,7 @@ Keep both candidates through the paired hillclimb. Continue the native frontends
 
 - **XT6 runtime GLSL.** The private macOS engine pretranslates the personal CRT shader. Keep that fast path. Final XTTY must also translate arbitrary supported GLSL at runtime without C/C++. Qualify through XTTY by loading a different shader without rebuilding, comparing Metal output with the oracle and checking that invalid GLSL reports an error. Linux keeps its baked effects.
 - **Base64 images.** Branch `perf/zig-base64` at `05e8b3e8d` reduces the engine profile from 204.1 to 138.7 million instructions on a fresh deterministic APC corpus on macOS arm64 (oracle 139.2, standalone 121.2). See the commit for reproduction. Qualify on both Linux architectures before integration. Recover the 61.8% instruction increase against the oracle (170 to 275 million). Profile the Zig decoder and test Zig SIMD against the scalar path, including tails, padding and malformed input. Rerun the same image workload and report instruction counts for both candidates.
-- **PNG decoding.** Close the 2.2–2.8× CPU time gap with Wuffs. Profile inflate and PNG filters separately, then compare optimized Zig inflate implementations on the same corpus. Check decoded pixels and track damaged-input differences separately. Repeat both performance comparisons in release builds on each Linux architecture and macOS before the final comparison.
+- **PNG decoding.** Close the 2.2–2.8× CPU time gap with Wuffs. Inflation costs more than row reconstruction on `images/gnome/1024.png`. Repeat on photos and text, then compare optimized Zig inflate implementations on the same corpus. Check decoded pixels and track damaged-input differences separately. Repeat both performance comparisons in release builds on each Linux architecture and macOS before the final comparison.
 
 **No history: what is and is not gone.** Zero rows are retained, and a test on main holds page memory constant under output and resizes. Private memory in an aarch64 container, idle, then after 8 runs of 13 MB of output, then after resizes, in KB: oracle 14236, 19576, 23828; Ghostty 11528, 15476, 16068; XTTY 14912, 16572, 15700. After the first run Ghostty and XTTY stay flat. The shared `PageList` stays, as do about 1,355 lines in `src/terminal/compress/` and 410 compression lines in `PageList.zig`. Nothing in production calls `PageList.compress`, and the engine archive contains only `PageList.Node.restore` (1,844 bytes) of it. Do not rewrite the page storage to save lines: it has no measured benefit and costs upstream rebases.
 
