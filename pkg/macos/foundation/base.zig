@@ -2,7 +2,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const c = @import("c.zig").c;
 
-pub const ComparisonResult = enum(c_int) {
+pub const ComparisonResult = enum(c.CFComparisonResult) {
     less = -1,
     equal = 0,
     greater = 1,
