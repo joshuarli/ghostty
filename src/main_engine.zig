@@ -236,7 +236,7 @@ export fn ghostty_engine_layout(len: *usize) [*]const u32 {
     return layout.ptr;
 }
 
-export fn ghostty_engine_new(opts: *const Options, out: *?*Engine) Status {
+pub export fn ghostty_engine_new(opts: *const Options, out: *?*Engine) Status {
     out.* = null;
     if (opts.abi_version != abi_version or
         (opts.native_layer and build_config.renderer != .metal) or
@@ -266,14 +266,14 @@ export fn ghostty_engine_new(opts: *const Options, out: *?*Engine) Status {
     return .ok;
 }
 
-export fn ghostty_engine_free(engine: *Engine) void {
+pub export fn ghostty_engine_free(engine: *Engine) void {
     engine.destroy();
     global.deinit();
     live.store(false, .release);
 }
 
 /// Process pending engine messages. Call after each wakeup.
-export fn ghostty_engine_tick(engine: *Engine) Status {
+pub export fn ghostty_engine_tick(engine: *Engine) Status {
     engine.core_app.tick() catch |err| {
         log.err("tick failed err={}", .{err});
         return .failed;
@@ -283,14 +283,14 @@ export fn ghostty_engine_tick(engine: *Engine) Status {
 
 /// The CALayer the engine draws into, for the host to put into a view. Null
 /// without native_layer. The engine keeps a reference until it is freed.
-export fn ghostty_engine_layer(engine: *Engine) ?*anyopaque {
+pub export fn ghostty_engine_layer(engine: *Engine) ?*anyopaque {
     if (comptime build_config.renderer != .metal) return null;
     if (engine.surface.export_frames) return null;
     return engine.surface.core_surface.renderer.api.layer.layer.value;
 }
 
 /// Follow the refresh rate of the display with this CGDirectDisplayID.
-export fn ghostty_engine_display(engine: *Engine, display: u32) void {
+pub export fn ghostty_engine_display(engine: *Engine, display: u32) void {
     if (comptime build_config.renderer != .metal) return;
     const thread = &engine.surface.core_surface.renderer_thread;
     _ = thread.mailbox.push(global.io(), .{ .macos_display_id = display }, .{ .forever = {} });
@@ -329,7 +329,7 @@ export fn ghostty_engine_take_frame(engine: *Engine, out: *Frame) bool {
     return true;
 }
 
-export fn ghostty_engine_snapshot(engine: *Engine, out: *Snapshot) void {
+pub export fn ghostty_engine_snapshot(engine: *Engine, out: *Snapshot) void {
     const surface = &engine.surface;
     const size = surface.core_surface.size;
     const grid = size.grid();
@@ -350,7 +350,7 @@ pub const TextKind = enum(c_int) { screen = 0, selection = 1 };
 
 /// The visible text, or the selected text, for accessibility. Reading it
 /// blocks the terminal, so do not poll it. Null when nothing is selected.
-export fn ghostty_engine_text(engine: *Engine, kind: c_int) Bytes {
+pub export fn ghostty_engine_text(engine: *Engine, kind: c_int) Bytes {
     const none: Bytes = .{ .ptr = null, .len = 0 };
     const which = std.enums.fromInt(TextKind, kind) orelse return none;
     const alloc = global.alloc();
@@ -368,12 +368,12 @@ export fn ghostty_engine_text(engine: *Engine, kind: c_int) Bytes {
 }
 
 /// The title the program set. Null until it sets one.
-export fn ghostty_engine_title(engine: *Engine) Bytes {
+pub export fn ghostty_engine_title(engine: *Engine) Bytes {
     const title = engine.surface.title orelse return .{ .ptr = null, .len = 0 };
     return .{ .ptr = title.ptr, .len = title.len };
 }
 
-export fn ghostty_engine_resize(engine: *Engine, width: u32, height: u32, scale: f32) Status {
+pub export fn ghostty_engine_resize(engine: *Engine, width: u32, height: u32, scale: f32) Status {
     if (width == 0 or height == 0 or !(std.math.isFinite(scale) and scale > 0)) return .invalid_argument;
     engine.surface.resize(
         .{ .width = width, .height = height },
@@ -385,7 +385,7 @@ export fn ghostty_engine_resize(engine: *Engine, width: u32, height: u32, scale:
     return .ok;
 }
 
-export fn ghostty_engine_focus(engine: *Engine, focused: bool) Status {
+pub export fn ghostty_engine_focus(engine: *Engine, focused: bool) Status {
     engine.core_app.focusEvent(focused);
     if (engine.app.sound) |sound| sound.setFocused(focused);
     engine.surface.core_surface.focusCallback(focused) catch |err| {
@@ -395,7 +395,7 @@ export fn ghostty_engine_focus(engine: *Engine, focused: bool) Status {
     return .ok;
 }
 
-export fn ghostty_engine_key(engine: *Engine, key: *const Key) Status {
+pub export fn ghostty_engine_key(engine: *Engine, key: *const Key) Status {
     const text: []const u8 = if (key.text_len == 0) "" else (key.text orelse return .invalid_argument)[0..key.text_len];
     const event: input.KeyEvent = .{
         .action = std.enums.fromInt(input.Action, key.action) orelse return .invalid_argument,
@@ -417,14 +417,14 @@ export fn ghostty_engine_key(engine: *Engine, key: *const Key) Status {
 /// Report a physical key for its sound, before anything can consume the event.
 /// keycode is native. action is a value of sound.Action, and flags are the raw
 /// macOS event flags, which only the flags_changed action reads.
-export fn ghostty_engine_sound_key(engine: *Engine, keycode: u32, action: c_int, repeat: bool, flags: u64) void {
+pub export fn ghostty_engine_sound_key(engine: *Engine, keycode: u32, action: c_int, repeat: bool, flags: u64) void {
     const sound = engine.app.sound orelse return;
     const code = input.keycodes.macKeycode(physicalKey(keycode)) orelse return;
     sound.key(code, std.enums.fromInt(soundpkg.Action, action) orelse return, repeat, flags);
 }
 
 /// Whether any part of the window can be seen. Rendering pauses while not.
-export fn ghostty_engine_visible(engine: *Engine, visible: bool) Status {
+pub export fn ghostty_engine_visible(engine: *Engine, visible: bool) Status {
     engine.surface.core_surface.occlusionCallback(visible) catch |err| {
         log.err("visibility failed err={}", .{err});
         return .failed;
@@ -441,7 +441,7 @@ fn physicalKey(keycode: u32) input.Key {
 
 /// The modifiers to use when translating a key press to text. This removes
 /// Option on macOS when it acts as Alt.
-export fn ghostty_engine_translation_mods(engine: *Engine, mods: u16) u16 {
+pub export fn ghostty_engine_translation_mods(engine: *Engine, mods: u16) u16 {
     const all: input.Mods = @bitCast(mods);
     return @bitCast(all.translation(
         engine.surface.core_surface.config.macos_option_as_alt orelse
@@ -450,7 +450,7 @@ export fn ghostty_engine_translation_mods(engine: *Engine, mods: u16) u16 {
 }
 
 /// Show uncommitted input method text at the cursor. Empty text clears it.
-export fn ghostty_engine_preedit(engine: *Engine, text: ?[*]const u8, len: usize) Status {
+pub export fn ghostty_engine_preedit(engine: *Engine, text: ?[*]const u8, len: usize) Status {
     const bytes: ?[]const u8 = if (len == 0) null else (text orelse return .invalid_argument)[0..len];
     if (bytes) |v| if (!std.unicode.utf8ValidateSlice(v)) return .invalid_argument;
     engine.surface.core_surface.preeditCallback(bytes) catch |err| {
@@ -460,14 +460,14 @@ export fn ghostty_engine_preedit(engine: *Engine, text: ?[*]const u8, len: usize
     return .ok;
 }
 
-export fn ghostty_engine_ime_point(engine: *Engine, out: *ImePoint) void {
+pub export fn ghostty_engine_ime_point(engine: *Engine, out: *ImePoint) void {
     const point = engine.surface.core_surface.imePoint();
     out.* = .{ .x = point.x, .y = point.y, .width = point.width, .height = point.height };
 }
 
 /// Position in physical pixels from the top left corner. Negative means the
 /// pointer left the surface.
-export fn ghostty_engine_mouse_move(engine: *Engine, x: f32, y: f32, mods: u16) Status {
+pub export fn ghostty_engine_mouse_move(engine: *Engine, x: f32, y: f32, mods: u16) Status {
     if (!std.math.isFinite(x) or !std.math.isFinite(y)) return .invalid_argument;
     engine.surface.mouseMove(.{ .x = x, .y = y }, @bitCast(mods)) catch |err| {
         log.err("mouse move failed err={}", .{err});
@@ -477,7 +477,7 @@ export fn ghostty_engine_mouse_move(engine: *Engine, x: f32, y: f32, mods: u16) 
 }
 
 /// button is a value of input.MouseButton.
-export fn ghostty_engine_mouse_button(engine: *Engine, button: c_int, pressed: bool, mods: u16) Status {
+pub export fn ghostty_engine_mouse_button(engine: *Engine, button: c_int, pressed: bool, mods: u16) Status {
     _ = engine.surface.core_surface.mouseButtonCallback(
         if (pressed) .press else .release,
         std.enums.fromInt(input.MouseButton, button) orelse return .invalid_argument,
@@ -490,7 +490,7 @@ export fn ghostty_engine_mouse_button(engine: *Engine, button: c_int, pressed: b
 }
 
 /// Offsets are pixels when precise and wheel steps otherwise.
-export fn ghostty_engine_scroll(engine: *Engine, x: f64, y: f64, precise: bool) Status {
+pub export fn ghostty_engine_scroll(engine: *Engine, x: f64, y: f64, precise: bool) Status {
     if (!std.math.isFinite(x) or !std.math.isFinite(y)) return .invalid_argument;
     engine.surface.core_surface.scrollCallback(x, y, .{ .precision = precise }) catch |err| {
         log.err("scroll failed err={}", .{err});
@@ -500,7 +500,7 @@ export fn ghostty_engine_scroll(engine: *Engine, x: f64, y: f64, precise: bool) 
 }
 
 /// Send clipboard text to the program and clear Snapshot.paste_requested.
-export fn ghostty_engine_paste(engine: *Engine, text: ?[*]const u8, len: usize, confirmed: bool) Status {
+pub export fn ghostty_engine_paste(engine: *Engine, text: ?[*]const u8, len: usize, confirmed: bool) Status {
     engine.surface.paste_requested = false;
     const bytes: []const u8 = if (len == 0) "" else (text orelse return .invalid_argument)[0..len];
     engine.surface.core_surface.completeClipboardRequest(.{ .paste = .standard }, .{
@@ -517,7 +517,7 @@ export fn ghostty_engine_paste(engine: *Engine, text: ?[*]const u8, len: usize, 
 }
 
 /// Text the terminal copied since the last call. Null when there is none.
-export fn ghostty_engine_take_copied(engine: *Engine) Bytes {
+pub export fn ghostty_engine_take_copied(engine: *Engine) Bytes {
     const alloc = global.alloc();
     if (engine.copied) |old| alloc.free(old);
     engine.copied = engine.surface.copied;
