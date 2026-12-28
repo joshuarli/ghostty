@@ -6,22 +6,12 @@ const SpecialCase = actionpkg.SpecialCase;
 
 const help = @import("help.zig");
 const version = @import("version.zig");
-const list_keybinds = @import("list_keybinds.zig");
-const list_themes = @import("list_themes.zig");
-const list_colors = @import("list_colors.zig");
-const list_actions = @import("list_actions.zig");
 const ssh = @import("ssh.zig");
 const ssh_cache = @import("ssh_cache.zig");
-const edit_config = @import("edit_config.zig");
 const show_config = @import("show_config.zig");
-const explain_config = @import("explain_config.zig");
 const validate_config = @import("validate_config.zig");
 const crash_report = @import("crash_report.zig");
 const show_terminfo = @import("show_terminfo.zig");
-const boo = @import("boo.zig");
-const new_window = @import("new_window.zig");
-const new_tab = @import("new_tab.zig");
-const toggle_quick_terminal = @import("toggle_quick_terminal.zig");
 const mute = @import("mute.zig");
 const global = @import("../global.zig");
 
@@ -35,32 +25,14 @@ pub const Action = enum {
     /// Output help information for the CLI or configuration
     help,
 
-    /// List available keybinds
-    @"list-keybinds",
-
-    /// List available themes
-    @"list-themes",
-
-    /// List named RGB colors
-    @"list-colors",
-
-    /// List keybind actions
-    @"list-actions",
-
     /// Wrap `ssh` to configure Ghostty terminal integration on remote hosts
     ssh,
 
     /// Manage SSH terminfo cache for automatic remote host setup
     @"ssh-cache",
 
-    /// Edit the config file in the configured terminal editor.
-    @"edit-config",
-
     /// Dump the config to stdout
     @"show-config",
-
-    /// Explain a single config option
-    @"explain-config",
 
     // Validate passed config file
     @"validate-config",
@@ -69,18 +41,6 @@ pub const Action = enum {
     @"show-terminfo",
 
     @"crash-report",
-
-    // Boo!
-    boo,
-
-    // Use IPC to tell the running Ghostty to open a new window.
-    @"new-window",
-
-    // Use IPC to tell the running Ghostty to open a new tab.
-    @"new-tab",
-
-    // Use IPC to tell the running Ghostty to toggle the quick terminal.
-    @"toggle-quick-terminal",
 
     /// Control runtime keyboard-sound muting.
     mute,
@@ -157,23 +117,13 @@ pub const Action = enum {
         return switch (self) {
             .version => try version.run(alloc),
             .help => try help.run(alloc),
-            .@"list-keybinds" => try list_keybinds.run(alloc),
-            .@"list-themes" => try list_themes.run(alloc),
-            .@"list-colors" => try list_colors.run(alloc),
-            .@"list-actions" => try list_actions.run(alloc),
             .@"ssh-cache" => try ssh_cache.run(alloc),
             .ssh => try ssh.run(alloc),
-            .@"edit-config" => try edit_config.run(alloc),
             .@"show-config" => try show_config.run(alloc),
-            .@"explain-config" => try explain_config.run(alloc),
             .@"validate-config" => try validate_config.run(alloc),
             .@"crash-report" => try crash_report.run(alloc),
             .@"show-terminfo" => try show_terminfo.run(alloc),
-            .boo => try boo.run(alloc),
             .mute => try mute.run(alloc),
-            .@"new-window" => try new_window.run(alloc),
-            .@"new-tab" => try new_tab.run(alloc),
-            .@"toggle-quick-terminal" => try toggle_quick_terminal.run(alloc),
         };
     }
 
@@ -200,23 +150,13 @@ pub const Action = enum {
             return switch (self) {
                 .version => version.Options,
                 .help => help.Options,
-                .@"list-keybinds" => list_keybinds.Options,
-                .@"list-themes" => list_themes.Options,
-                .@"list-colors" => list_colors.Options,
-                .@"list-actions" => list_actions.Options,
                 .@"ssh-cache" => ssh_cache.Options,
                 .ssh => ssh.Options,
-                .@"edit-config" => edit_config.Options,
                 .@"show-config" => show_config.Options,
-                .@"explain-config" => explain_config.Options,
                 .@"validate-config" => validate_config.Options,
                 .@"crash-report" => crash_report.Options,
                 .@"show-terminfo" => show_terminfo.Options,
-                .boo => boo.Options,
                 .mute => mute.Options,
-                .@"new-window" => new_window.Options,
-                .@"new-tab" => new_tab.Options,
-                .@"toggle-quick-terminal" => toggle_quick_terminal.Options,
             };
         }
     }
@@ -233,7 +173,7 @@ test "parse action mute only recognizes a leading subcommand" {
         defer iter.deinit();
         try std.testing.expectEqual(@as(?Action, null), try actionpkg.detectIter(Action, &iter));
     }
-    var iter = try std.process.Args.IteratorGeneral(.{}).init(std.testing.allocator, "mute +new-tab");
+    var iter = try std.process.Args.IteratorGeneral(.{}).init(std.testing.allocator, "mute +version");
     defer iter.deinit();
     try std.testing.expectError(actionpkg.DetectError.MultipleActions, actionpkg.detectIter(Action, &iter));
 }
@@ -338,7 +278,7 @@ test "parse action plus ignores -e" {
     {
         var iter = try std.process.Args.IteratorGeneral(.{}).init(
             alloc,
-            "+list-keybinds --a=42 -e +version",
+            "+show-config --a=42 -e +version",
         );
         defer iter.deinit();
         try testing.expectError(

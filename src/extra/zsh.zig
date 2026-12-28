@@ -32,12 +32,6 @@ fn writeZshCompletions(writer: *std.Io.Writer, comptime os: std.Target.Os.Tag) !
     try writer.writeAll(
         \\#compdef ghostty
         \\
-        \\_themes() {
-        \\  local theme_list=$(ghostty +list-themes | sed -E 's/^(.*) \(.*$/\1/')
-        \\  local themes=(${(f)theme_list})
-        \\  _describe -t themes 'themes' themes
-        \\}
-        \\
     );
 
     try writer.writeAll("_config() {\n");
@@ -49,10 +43,7 @@ fn writeZshCompletions(writer: *std.Io.Writer, comptime os: std.Target.Os.Tag) !
         try writer.writeAll("    \"--");
         try writer.writeAll(name);
 
-        if (std.mem.eql(u8, "theme", name)) {
-            try writer.writeAll(equals_required);
-            try writer.writeAll("_themes");
-        } else if (std.mem.eql(u8, "working-directory", name)) {
+        if (std.mem.eql(u8, "working-directory", name)) {
             try writer.writeAll(equals_required);
             try writer.writeAll("{_files -/}");
         } else if (@FieldType(Config, name) == Config.RepeatablePath) {

@@ -7,7 +7,6 @@ const Config = @import("Config.zig");
 const HelpStrings = @import("HelpStrings.zig");
 const MetallibStep = @import("MetallibStep.zig");
 const UnicodeTables = @import("UnicodeTables.zig");
-const GhosttyFrameData = @import("GhosttyFrameData.zig");
 const translate_c = @import("translate_c");
 
 config: *const Config,
@@ -16,7 +15,6 @@ options: *std.Build.Step.Options,
 help_strings: HelpStrings,
 metallib: ?*MetallibStep,
 unicode_tables: UnicodeTables,
-framedata: ?GhosttyFrameData,
 uucode_tables: std.Build.LazyPath,
 
 /// Singleton uucode module, instantiated once in `init` and reused
@@ -85,10 +83,6 @@ pub fn init(b: *std.Build, cfg: *const Config) !SharedDeps {
         .config = cfg,
         .help_strings = try .init(b, cfg),
         .unicode_tables = try .init(b, uucode_tables),
-        .framedata = if (cfg.is_dep)
-            null
-        else
-            try .init(b),
         .uucode_tables = uucode_tables,
         .uucode_mod = uucode_mod,
 
@@ -440,15 +434,6 @@ pub fn add(
             step.root_module.addImport("opengl", dep.module("opengl"));
         }
     }
-    if (b.lazyDependency("vaxis", .{
-        .target = target,
-        .optimize = optimize,
-        .external_uucode = true,
-    })) |dep| {
-        const vaxis = dep.module("vaxis");
-        step.root_module.addImport("vaxis", vaxis);
-        vaxis.addImport("uucode", self.uucode_mod);
-    }
     if (b.lazyDependency("wuffs", .{
         .target = target,
         .optimize = optimize,
@@ -466,13 +451,6 @@ pub fn add(
         .optimize = optimize,
     })) |dep| {
         step.root_module.addImport("z2d", dep.module("z2d"));
-    }
-    if (b.lazyDependency("zf", .{
-        .target = target,
-        .optimize = optimize,
-        .with_tui = false,
-    })) |dep| {
-        step.root_module.addImport("zf", dep.module("zf"));
     }
 
     // Mac Stuff
@@ -581,7 +559,6 @@ pub fn add(
 
     self.help_strings.addImport(step);
     self.unicode_tables.addImport(step);
-    self.framedata.?.addImport(step);
 
     return static_libs;
 }

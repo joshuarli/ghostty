@@ -123,7 +123,7 @@ test "mute CLI rejects malformed and contradictory arguments" {
         "mute no", "mute on off", "mute --pid=0", "mute --pid=-1",
         "mute --pid=+1", "mute --pid=", "mute --pid=2147483648",
         "mute --pid=1 --pid=2", "mute --pid=1x", "mute --unknown",
-        "mute -e echo", "mute +new-tab", "other mute",
+        "mute -e echo", "mute +version", "other mute",
     }) |text| {
         var iter = try std.process.Args.IteratorGeneral(.{}).init(std.testing.allocator, text);
         defer iter.deinit();

@@ -1074,38 +1074,6 @@ typedef struct {
   ghostty_runtime_close_surface_cb GHOSTTY_NULLABLE close_surface_cb;
 } ghostty_runtime_config_s;
 
-// apprt.ipc.Target.Key
-typedef enum {
-  GHOSTTY_IPC_TARGET_CLASS,
-  GHOSTTY_IPC_TARGET_DETECT,
-} ghostty_ipc_target_tag_e;
-
-typedef union {
-  char *GHOSTTY_NULLABLE klass;
-} ghostty_ipc_target_u;
-
-typedef struct {
-  ghostty_ipc_target_tag_e tag;
-  ghostty_ipc_target_u target;
-} chostty_ipc_target_s;
-
-// apprt.ipc.Action.NewWindow
-typedef struct {
-  // This should be a null terminated list of strings.
-  const char *GHOSTTY_NULLABLE *GHOSTTY_NULLABLE arguments;
-} ghostty_ipc_action_new_window_s;
-
-typedef union {
-  ghostty_ipc_action_new_window_s new_window;
-} ghostty_ipc_action_u;
-
-// apprt.ipc.Action.Key
-typedef enum {
-  GHOSTTY_IPC_ACTION_NEW_WINDOW,
-  GHOSTTY_IPC_ACTION_NEW_TAB,
-  GHOSTTY_IPC_ACTION_TOGGLE_QUICK_TERMINAL,
-} ghostty_ipc_action_tag_e;
-
 //-------------------------------------------------------------------
 // Published API
 

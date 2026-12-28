@@ -209,20 +209,6 @@ pub fn performAction(
     _ = value;
 }
 
-pub fn performIpc(
-    alloc: Allocator,
-    target: apprt.ipc.Target,
-    comptime action: apprt.ipc.Action.Key,
-    value: apprt.ipc.Action.Value(action),
-) !bool {
-    _ = alloc;
-    _ = target;
-    _ = value;
-    switch (action) {
-        .new_window, .new_tab, .toggle_quick_terminal => return false,
-    }
-}
-
 fn onKey(ud: ?*anyopaque, event: input.KeyEvent) bool {
     const self: *App = @ptrCast(@alignCast(ud orelse return false));
     if (self.sound) |output| {

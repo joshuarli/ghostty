@@ -59,12 +59,6 @@ fn writeBashCompletions(writer: *std.Io.Writer, comptime os: std.Target.Os.Tag) 
         \\    done
         \\  }
         \\
-        \\  _themes() {
-        \\    local IFS=$'\n'
-        \\    COMPREPLY=()
-        \\    while read -r line; do COMPREPLY+=("$line"); done < <( compgen -P '"' -S '"' -W "$($ghostty +list-themes | sed -E 's/^(.*) \(.*$/\1/')" -- "$cur")
-        \\  }
-        \\
         \\  _files() {
         \\    _compreply compgen -o filenames -f -- "$cur"
         \\    for i in "${!COMPREPLY[@]}"; do
@@ -113,9 +107,7 @@ fn writeBashCompletions(writer: *std.Io.Writer, comptime os: std.Target.Os.Tag) 
         if (field[0] == '_') continue;
         try writer.writeAll(pad3 ++ "--" ++ field ++ ") ");
 
-        if (std.mem.eql(u8, "theme", field))
-            try writer.writeAll("_themes ;;")
-        else if (std.mem.eql(u8, "working-directory", field))
+        if (std.mem.eql(u8, "working-directory", field))
             try writer.writeAll("_dirs ;;")
         else if (@FieldType(Config, field) == Config.RepeatablePath)
             try writer.writeAll("_files ;;")

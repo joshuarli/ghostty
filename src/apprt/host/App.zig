@@ -112,12 +112,3 @@ pub fn performAction(
     }
     return true;
 }
-
-pub fn performIpc(
-    _: Allocator,
-    _: apprt.ipc.Target,
-    comptime action: apprt.ipc.Action.Key,
-    _: apprt.ipc.Action.Value(action),
-) !bool {
-    return false;
-}

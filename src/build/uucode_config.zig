@@ -37,12 +37,8 @@ pub const tables = [_]config.Table{
         },
     },
     .{
-        // Fields that libvaxis needs that aren't included in the `runtime`
-        // table.
-        .name = "libvaxis_only",
+        .name = "grapheme",
         .fields = &.{
-            "east_asian_width",
-            "general_category",
             "grapheme_break",
         },
     },
