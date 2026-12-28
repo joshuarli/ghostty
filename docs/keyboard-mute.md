@@ -68,7 +68,7 @@ cleared. No I/O, allocation, lock, or IPC runs on the real-time audio callback;
 it reads the app-owned atomic state. Audio already handed to the device cannot
 be recalled; suppression begins with the next render block.
 
-`src/sound/control.c` is a small libc/POSIX transport boundary. It uses local
+`src/sound/control.zig` is the transport. It uses local
 Unix-domain sockets, a blocking `poll` worker, and an interruptible shutdown
 pipe. It has no third-party dependency, D-Bus dependency, network listener,
 persistent mute-state file, or periodic polling timer. The worker calls only
@@ -91,27 +91,18 @@ when recovering from an uncertain result.
 
 ## Tests
 
-The isolated transport integration suite requires only a POSIX C compiler and
-pthreads; it does not touch production socket paths or require a display/audio
-device:
-
-```sh
-sh test/sound-mute/run.sh
-CFLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer' \
-  sh test/sound-mute/run.sh
-```
-
-It covers protocol framing, concurrent toggles, idempotent commands, status,
-instance ambiguity, inherited/explicit/stale targets, descriptor permissions,
-stale sockets, unsafe paths, disconnected/incomplete clients, shutdown, and
-repeated startup/teardown. It is written for both Linux and macOS.
-
-Run the Zig CLI, atomic-state, IPC callback, input-state and mixer tests with the
+Run the CLI, atomic-state, transport, input-state and mixer tests with the
 repository's required Zig toolchain:
 
 ```sh
 zig build test -Dtest-filter=mute
 ```
+
+The transport tests use a directory of their own, so they never meet a running
+Ghostty, and need no display or audio device. They cover protocol framing,
+concurrent toggles, status, instance ambiguity, inherited, explicit and stale
+targets, descriptor flags, stale sockets, unsafe paths, vanished and incomplete
+clients, shutdown, and repeated startup and teardown.
 
 For a manual smoke test, start a rebuilt application with keyboard sounds
 enabled. Check `status`, toggle twice, then use explicit `on` and `off`. While

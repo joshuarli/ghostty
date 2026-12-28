@@ -2,7 +2,7 @@
 //! The IPC thread writes this; input and audio threads only take snapshots.
 const std = @import("std");
 
-// Wire values are shared with control.h. Never reorder these.
+// These are the values on the wire, and an older client may send them.
 pub const Command = enum(u8) {
     status = 0,
     toggle = 1,

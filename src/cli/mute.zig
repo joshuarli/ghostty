@@ -58,10 +58,6 @@ pub fn run(alloc: Allocator) !u8 {
             return 2;
         },
     };
-    if (comptime !control.supported) {
-        try stderr.writeAll("Runtime keyboard mute is supported only on macOS and native Wayland.\n");
-        return 1;
-    }
     var diagnostic: [256]u8 = @splat(0);
     const muted = control.request(opts.pid orelse 0, opts._command, &diagnostic) catch {
         try stderr.print("ghostty mute: {s}\n", .{std.mem.sliceTo(&diagnostic, 0)});
