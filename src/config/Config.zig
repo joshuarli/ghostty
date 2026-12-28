@@ -2312,11 +2312,12 @@ keybind: Keybinds = .{},
 /// The total amount of bytes that can be used for image data (e.g. the Kitty
 /// image protocol) per terminal screen. The maximum value is 4,294,967,295
 /// (4GiB). If this is set to zero, then all image
-/// protocols will be disabled. The default is 0 (disabled).
+/// protocols will be disabled. The personal profile reserves up to
+/// 320,000,000 bytes per screen for images such as terminal album art.
 ///
 /// This value is separate for primary and alternate screens so the effective
 /// limit per surface is double.
-@"image-storage-limit": u32 = 0,
+@"image-storage-limit": u32 = 320_000_000,
 
 /// Whether to automatically copy selected text to the clipboard.
 ///
@@ -9947,7 +9948,7 @@ test "personal defaults" {
     try testing.expect(cfg.@"link-previews" == .false);
     try testing.expect(cfg.@"progress-style" == false);
     try testing.expect(cfg.@"desktop-notifications" == false);
-    try testing.expectEqual(@as(u32, 0), cfg.@"image-storage-limit");
+    try testing.expectEqual(@as(u32, 320_000_000), cfg.@"image-storage-limit");
     try testing.expect(cfg.@"window-save-state" == .never);
     try testing.expect(cfg.@"macos-applescript" == false);
     try testing.expect(cfg.@"macos-shortcuts" == .deny);
