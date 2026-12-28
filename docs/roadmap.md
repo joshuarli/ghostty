@@ -4,6 +4,36 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
+### Shared platform dependencies
+
+Keep the Zig terminal, PTY, specialized fonts, software rasterizer, CRT and
+Metal renderer. Share protocol mechanics with [Tinyland](https://github.com/laputa-systems/tinyland/tree/1ec99ab0ca071aa72c1ae9e824ba141e80944dc2/wayland-client-core)
+and translation with XTTY. Keep independent application state and the fixed
+oracle.
+
+The current Wayland display and its proxies belong to zig-wayland and
+libwayland-client. Tinyland's Rust buffers must belong to the same connection
+as the surface. Move the queue, registry, window, seat, clipboard and IME
+together behind the existing App and Surface boundary. Keep wake independent
+of dispatch and pass typed events, geometry and frame damage across that
+boundary. Check surface version, fractional scaling, disconnects, paste,
+input and release under Sway and the four-terminal harness before removing
+libwayland-client and libffi. Keep compositor, DRM and seat authority outside
+the terminal. Require Crabc and Forge input provenance through the linked
+executable before declaring a C-free Linux build.
+
+The [keyboard candidate](SOFTWARE-WAYLAND.md) uses
+`-Dwayland-kbvm=true`. Both backends passed 110 Wayland tests and matched
+140 cases and 65 frames under Sway on arm64 after correcting Shift transitions.
+The Rust option still links the toolchain unwinder. Repeat on x86-64 and
+verify the entire client closure before switching. The current AppKit
+[shader build](../dist/macos/README.md) pins the standalone XTTY library
+at `32c2cfb`. All 12 hidden Metal comparisons stayed within one channel
+level. Display-link creation failed in that environment, so test actual
+display pacing on screen before deleting the Swift frontend.
+
+### Compiled profile
+
 The software Wayland frontend, Zig AppKit and the private engine now use a typed compiled profile and single-window shortcuts. See [launch and settings](SOFTWARE-WAYLAND.md#launch-and-settings). The Linux software CLI rejects old settings. Laputa’s `profiles/qemu-workstation/usr/lib/laputa/terminal.xsh` still passes `--config-file` and `--command`. Migrate it to `-e` before adopting this binary. The usr installer still uses `+ssh` for terminfo. Keep the OpenGL and Swift loaders through their retirement gates.
 
 - State: active; DB is the subtractive lane of the dual terminal campaign with [XTTY](https://github.com/laputa-systems/xtty/blob/main/docs/roadmap.md), the additive Rust + Zig lane. The first accepted slice is the engine XTTY links: `-Dapp-runtime=host` builds `libghostty-engine.a` from `src/main_engine.zig`, the full surface (PTY, terminal, input encoding, fonts, Metal on macOS and the software renderer on Linux) behind a versioned C ABI. The GTK and public VT packaging cuts have landed. Laputa M2 evidence remains historical.
