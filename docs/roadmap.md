@@ -23,22 +23,30 @@ This is the single plan for this repository: all current and future work, and th
 
 ### Handoff (2026-12-27, evening)
 
-**Landed on main** (through `3f65e797d9`): the Windows process paths are gone, so DB1's platform deletion is done. DB5D is done: no native scrollback, history or search. DB4 is done: Ghostty draws only with the embedded font and has no font discovery, Fontconfig or libxml2. Every push and pull request runs the test suite on Linux (`ci.yml`). XTTY's CI also runs the four-terminal comparison, which now covers frames and a tmux session. XTTY pins `33a8bdbe92`.
+**Landed on main** (through `ec2dbee3a0`): the Windows process paths are gone, so DB1's platform deletion is done. DB5D is done: no native scrollback, history or search. DB4 is done: Ghostty draws only with the embedded font and has no font discovery, Fontconfig or libxml2. Linux CI runs on pushes to main, pull requests and manual dispatch. XTTY's CI also runs the four-terminal comparison, which now covers frames and a tmux session. XTTY at `3bc18714` pins `33a8bdbe92`.
 
-**Not landed: branch `work/no-c`**, pushed to origin, eight commits on `3f65e797d9`, head `7cddc66297`. It removes unused CLI commands (part of DB5G) and replaces bitmap glyphs with stb, libpng and zlib, the C mute transport, Oniguruma, Wuffs, the shader compilers in the engine, and FreeType with HarfBuzz on Linux. Each commit message has its own evidence.
+**Unmerged branch `work/no-c`** includes main. It removes unused CLI commands (part of DB5G) and replaces bitmap glyphs with stb, libpng and zlib, the C mute transport, Oniguruma, Wuffs, the shader compilers in the engine, and FreeType with HarfBuzz on Linux. Each commit message has its own evidence.
 
 Checked on the branch: at `fbc185cc90` or in the tree committed as it, macOS `zig build test -Demit-macos-app=false` passed 4478 tests with 12 skips, and with `-Dfont-backend=embedded` 4434 with 16 skips. The new font code matched the old FreeType and HarfBuzz path in 398,544 rendered glyphs and 780,000 shaping runs on Linux. Alpine aarch64 last passed in full at `dce5477313`, before the font change: 4497 tests, 21 skips, and the OpenGL ReleaseFast build.
 
 At `107e3b3cd3`, `zig build test` with the macOS app and Xcode tests passed: 4478 tests, 12 skips. Only this file has changed since.
 
-**Not proven on the head:** the OpenGL ReleaseFast build in Alpine and the engine build (`-Dapp-runtime=host`). Both were stopped for a host restart. The Linux suite runs in CI on both architectures; read its result with `gh run list --branch work/no-c`.
+[Linux CI](https://github.com/joshuarli/ghostty/actions/runs/52215696086) passed on aarch64 and x86_64, including `gate`, at `47e5cd8887a`. The Alpine OpenGL ReleaseFast build and the engine build (`-Dapp-runtime=host`) stopped for a host restart and still need results.
 
 Next, in order:
 
-1. Land `work/no-c`. It has main merged in, so it fast-forwards. A ruleset now refuses any commit on main whose `gate` check has not passed: push the branch, run `gh workflow run ci.yml --ref BRANCH`, and push to main once `gate` is green. Nobody can bypass it. First get the checks named above to pass on its head. The release scripts in `dist/linux` have not run on it either. Then update the stale lines here that name FreeType, HarfBuzz and `src/sound/control.c`, and the packages for the OpenGL profile, which no longer include `fontconfig-dev` or `freetype-dev`.
+1. Qualify and land `work/no-c`. Finish both builds above and run the release scripts in `dist/linux`. Update stale references here to FreeType, HarfBuzz and `src/sound/control.c` and drop `fontconfig-dev` and `freetype-dev` from the OpenGL package list. Push the final branch, run `gh workflow run ci.yml --ref work/no-c` and verify `gate` on that exact commit before fast-forwarding main.
 2. Move XTTY's `engine.lock` by pull request there, after `make engine test` on macOS and `scripts/test-linux.sh` and `scripts/qualify.sh` on both Linux architectures.
 3. Continue XT6. C and C++ left after the branch: glslang and SPIRV-Cross for runtime GLSL in standalone macOS Ghostty, simdutf, Highway and `src/simd/*.cpp` in standalone builds, libwayland-client and xkbcommon in the native Linux frontend, glad for OpenGL, and two shims in `pkg/macos`.
 4. Wave 3 as in **Sequence**: DB2, DB5F and the rest of DB5G. DB5I waits for Linux hardware. Then DB6 and DB7, with a 24-hour soak for each release target.
+
+**Shared priorities after the pin**
+
+Keep both candidates through the paired hillclimb. Continue the native frontends, Crabc integration and configuration work in the existing sequence.
+
+- **XT6 runtime GLSL.** The private macOS engine pretranslates the personal CRT shader. Keep that fast path. Final XTTY must also translate arbitrary supported GLSL at runtime without C/C++. Qualify through XTTY by loading a different shader without rebuilding, comparing Metal output with the oracle and checking that invalid GLSL reports an error. Linux keeps its baked effects.
+- **Base64 images.** Recover the 61.8% instruction increase against the oracle (170 to 275 million). Profile the Zig decoder and test Zig SIMD against the scalar path, including tails, padding and malformed input. Rerun the same image workload and report instruction counts for both candidates.
+- **PNG decoding.** Close the 2.2–2.8× CPU time gap with Wuffs. Profile inflate and PNG filters separately, then compare optimized Zig inflate implementations on the same corpus. Check decoded pixels and track damaged-input differences separately. Repeat both performance comparisons in release builds on each Linux architecture and macOS before the final comparison.
 
 **No history: what is and is not gone.** Zero rows are retained, and a test on main holds page memory constant under output and resizes. Private memory in an aarch64 container, idle, then after 8 runs of 13 MB of output, then after resizes, in KB: oracle 14236, 19576, 23828; Ghostty 11528, 15476, 16068; XTTY 14912, 16572, 15700. After the first run Ghostty and XTTY stay flat. The shared `PageList` stays, as do about 1,355 lines in `src/terminal/compress/` and 410 compression lines in `PageList.zig`. Nothing in production calls `PageList.compress`, and the engine archive contains only `PageList.Node.restore` (1,844 bytes) of it. Do not rewrite the page storage to save lines: it has no measured benefit and costs upstream rebases.
 
