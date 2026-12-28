@@ -40,8 +40,47 @@ pub fn decode(
         error.ReadFailed => error.InvalidData,
     };
     if (input.bufferedLen() != 0) return error.InvalidData;
-    if (stream.container_metadata.zlib.adler != std.hash.Adler32.hash(output.items)) return error.InvalidData;
+    if (stream.container_metadata.zlib.adler != checksum(output.items)) return error.InvalidData;
     return output.toOwnedSlice(alloc);
+}
+
+fn checksum(bytes: []const u8) u32 {
+    const Vector = @Vector(16, u32);
+    const weights: Vector = .{ 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1 };
+    var a: u32 = 1;
+    var b: u32 = 0;
+    var rest = bytes;
+    while (rest.len >= 16) {
+        // At 5552 bytes, even an all-255 block fits in 32-bit sums.
+        const len = @as(u32, @min(rest.len, 5552)) & ~@as(u32, 15);
+        var sum: Vector = @splat(0);
+        var prior: Vector = @splat(0);
+        var i: usize = 0;
+        while (i < len) : (i += 16) {
+            const row: @Vector(16, u8) = rest[i..][0..16].*;
+            prior += sum;
+            sum += row;
+        }
+        // Each previous row contributes to all 16 prefixes of the next row.
+        b = (b + a * len + 16 * @reduce(.Add, prior) + @reduce(.Add, sum * weights)) % 65521;
+        a = (a + @reduce(.Add, sum)) % 65521;
+        rest = rest[len..];
+    }
+    return std.hash.Adler32.permute((b << 16) | a, rest);
+}
+
+test "zlib checksum matches Adler32 across vector tails and reduction boundaries" {
+    var bytes: [2 * 5552 + 32]u8 = @splat(255);
+    var random: std.Random.DefaultPrng = .init(0xddab);
+    for (0..2) |_| {
+        for ([_]usize{ 0, 5552 - 16, 5552 * 2 - 16 }) |start| {
+            for (start..start + 33) |len| {
+                const slice = bytes[1..][0..len];
+                try std.testing.expectEqual(std.hash.Adler32.hash(slice), checksum(slice));
+            }
+        }
+        random.random().bytes(&bytes);
+    }
 }
 
 const hello = [_]u8{
