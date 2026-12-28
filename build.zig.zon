@@ -98,7 +98,6 @@
 
         // Other
         .apple_sdk = .{ .path = "./pkg/apple-sdk" },
-        .android_ndk = .{ .path = "./pkg/android-ndk" },
     },
     // The license and version of the third-party code above, for
     // packagers. Zig ignores this field. See src/build/LibVtPackages.zig.
