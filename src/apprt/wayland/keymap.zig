@@ -2,7 +2,7 @@ const std = @import("std");
 const input = @import("../../input.zig");
 const xkb = @import("xkbcommon");
 
-pub const Keymap = if (@import("build_options").wayland_kbvm) Kbvm else Xkb;
+pub const Keymap = if (@import("build_options").wayland_rust) Kbvm else Xkb;
 
 const shift = 1 << 0;
 const alt = 1 << 3;

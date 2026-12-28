@@ -1,4 +1,4 @@
-//! Static keyboard lookup for Ghostty's software Wayland seat.
+//! Static keyboard lookup for the seat.
 
 use kbvm::lookup::LookupTable;
 use kbvm::{GroupIndex, Keycode, ModifierMask};

@@ -3,7 +3,7 @@ const Allocator = std.mem.Allocator;
 const posix = std.posix;
 const wayland = @import("wayland");
 const wl = wayland.client.wl;
-const use_kbvm = @import("build_options").wayland_kbvm;
+const use_rust = @import("build_options").wayland_rust;
 const Keymap = @import("keymap.zig").Keymap;
 const input = @import("../../input.zig");
 const keycodes = @import("../../input/keycodes.zig");
@@ -88,7 +88,7 @@ pub const Seat = struct {
         } else .unidentified;
 
         const logical = keysyms.logical(physical, key.symbol, unshifted);
-        if (use_kbvm and action != .repeat) {
+        if (use_rust and action != .repeat) {
             self.keymap.?.updateModifier(logical, action == .press, &self.mods);
         }
         const ev = input.KeyEvent{
@@ -172,7 +172,7 @@ fn onKeyboardEvent(
         .leave => |e| {
             self.last_serial = e.serial;
             self.key_repeat.cancel();
-            if (use_kbvm) {
+            if (use_rust) {
                 if (self.keymap) |*map| map.held = .empty;
             }
             if (self.events.focus_fn) |f| f(self.events.focus_ud, false);
@@ -182,7 +182,7 @@ fn onKeyboardEvent(
             const map = self.keymap orelse return;
             const keycode = std.math.add(u32, k.key, 8) catch return;
             const pressed = k.state == .pressed;
-            if (!use_kbvm) self.mods = map.updateKey(keycode, pressed);
+            if (!use_rust) self.mods = map.updateKey(keycode, pressed);
             const repeats = self.emitKey(keycode, if (pressed) .press else .release);
             if (!pressed) {
                 self.key_repeat.release(keycode);

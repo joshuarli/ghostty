@@ -417,7 +417,7 @@ fn addWayland(
         else
             dynamic_link_opts;
 
-    if (self.config.wayland_kbvm) {
+    if (self.config.wayland_rust) {
         const triple = b.fmt("{s}-unknown-linux-{s}", .{
             @tagName(target.result.cpu.arch),
             @tagName(target.result.abi),
@@ -425,13 +425,13 @@ fn addWayland(
         const cargo = b.addSystemCommand(&.{
             "cargo", "build", "--quiet", "--release", "--locked", "--target", triple, "--target-dir",
         });
-        cargo.setCwd(b.path("pkg/wayland-keyboard"));
-        for ([_][]const u8{ "Cargo.toml", "Cargo.lock", ".cargo/config.toml", "lib.rs" }) |file| {
-            cargo.addFileInput(b.path(b.fmt("pkg/wayland-keyboard/{s}", .{file})));
+        cargo.setCwd(b.path("pkg/wayland-client"));
+        for ([_][]const u8{ "Cargo.toml", "Cargo.lock", ".cargo/config.toml", "lib.rs", "connection.rs", "keyboard.rs" }) |file| {
+            cargo.addFileInput(b.path(b.fmt("pkg/wayland-client/{s}", .{file})));
         }
         const output = cargo.addOutputDirectoryArg("target");
         step.root_module.addObjectFile(output.path(b, b.fmt(
-            "{s}/release/libghostty_wayland_keyboard.a",
+            "{s}/release/libghostty_wayland_client.a",
             .{triple},
         )));
         if (target.result.abi == .musl) {
@@ -465,7 +465,9 @@ fn addWayland(
     const zig_wayland_import = zig_wayland_import_ orelse return;
     const zig_wayland_dep = zig_wayland_dep_ orelse return;
 
-    if (self.config.renderer == .software and target.result.abi == .musl) {
+    if (self.config.wayland_rust) {
+        step.root_module.linkSystemLibrary("m", link_opts);
+    } else if (self.config.renderer == .software and target.result.abi == .musl) {
         // Alpine's wayland-static archive is built with GCC LTO, which lld
         // cannot consume. Build the small client library from the same pinned
         // Wayland source so the musl artifact has no dynamic wayland dependency.
@@ -474,17 +476,16 @@ fn addWayland(
         if (target.result.cpu.arch == builtin.cpu.arch and
             target.result.os.tag == builtin.target.os.tag)
         {
-            if (!self.config.wayland_kbvm)
-                step.root_module.addObjectFile(.{ .cwd_relative = "/usr/lib/libxkbcommon.a" });
+            step.root_module.addObjectFile(.{ .cwd_relative = "/usr/lib/libxkbcommon.a" });
             step.root_module.addObjectFile(.{ .cwd_relative = "/usr/lib/libffi.a" });
         } else {
-            if (!self.config.wayland_kbvm) step.root_module.linkSystemLibrary("xkbcommon", link_opts);
+            step.root_module.linkSystemLibrary("xkbcommon", link_opts);
             step.root_module.linkSystemLibrary("ffi", link_opts);
         }
         step.root_module.linkSystemLibrary("m", link_opts);
     } else {
         step.root_module.linkSystemLibrary("wayland-client", link_opts);
-        if (!self.config.wayland_kbvm) step.root_module.linkSystemLibrary("xkbcommon", link_opts);
+        step.root_module.linkSystemLibrary("xkbcommon", link_opts);
     }
 
     const Scanner = zig_wayland_import.Scanner;

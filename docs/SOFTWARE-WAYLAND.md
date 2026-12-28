@@ -25,25 +25,37 @@ Native debug build:
 zig build -Dapp-runtime=wayland -Drenderer=software
 ```
 
-For the experimental keyboard backend, add `-Dwayland-kbvm=true`. It needs
-Cargo and the Rust standard library for the matching Linux GNU or musl target.
-The build links a static Rust library and skips the xkbcommon headers and
-library. The default still uses xkbcommon. Both builds use Wayland and libffi.
-The Zig linker needs Rust's unwind runtime even with static musl. For now it
-links `self-contained/libunwind.a` from `rustc --print target-libdir` on musl
-and `gcc_s` on GNU. Remove this explicit linkage when the final linker supplies
-Rust's native runtime dependencies. Keep this backend opt-in until Forge
+Add `-Dwayland-rust=true` to replace libwayland-client, libffi and xkbcommon
+with the static Rust library in `pkg/wayland-client`. It needs Cargo and the
+Rust standard library for the matching Linux GNU or musl target, and none of
+the Wayland, xkbcommon or libffi packages. The default still uses the C
+libraries. Keep the Rust client opt-in until the Forge and Crabc toolchain
 qualifies the complete software build.
 
-The seat transfers each XKB v1 keymap descriptor to the backend. The Rust
-backend uses Tinyland's `wayland-client-core` to read up to 4 MiB and compile
-the map with the same kbvm revision as XTTY. It takes the layout group and
-effective modifiers from the compositor. Zig still handles repeat timing,
-key bindings and terminal encoding. Replacing a map cancels repeat. A failed
-load disables key events until a valid map arrives.
+- `connection.rs` exports the libwayland-client functions that zig-wayland
+  calls, over the protocol backend of the `wayland-client` crate that XTTY and
+  the Tinyland launcher also use. The Zig frontend is the same in both builds.
+  The library connects only to the compositor that the environment names, and
+  one thread owns the display and every proxy. Mesa cannot use this display.
+- `keyboard.rs` reads each XKB v1 keymap with Tinyland's `wayland-client-core`,
+  up to 4 MiB, and compiles it with the kbvm revision that XTTY uses. It takes
+  the layout group and effective modifiers from the compositor. Zig handles
+  repeat timing, key bindings and terminal encoding. Replacing a map cancels
+  repeat. A failed load disables key events until a valid map arrives.
 
-Run `zig build test -Dapp-runtime=wayland -Drenderer=software -Dtest-filter=wayland`
-with and without `-Dwayland-kbvm=true` to compare the same seat cases.
+The Zig linker needs Rust's unwind runtime even with static musl. It links
+`self-contained/libunwind.a` from `rustc --print target-libdir` on musl and
+`gcc_s` on GNU. Remove this explicit linkage when the final linker supplies
+Rust's native runtime dependencies.
+
+Check a client change on Linux, with and without the option:
+
+```sh
+(cd pkg/wayland-client && cargo test --locked)
+zig build test -Dapp-runtime=wayland -Drenderer=software -Dwayland-rust=true -Dtest-filter=wayland
+sh host/wayland-fake/run.sh zig-out/bin/ghostty
+sh test/wayland-paste.sh zig-out/bin/ghostty
+```
 
 Static musl release build for x86_64:
 
@@ -56,8 +68,9 @@ zig build -Dapp-runtime=wayland -Drenderer=software \
 The release workflow publishes this build for x86_64 as its own artifact,
 `ghostty-custom-software-x86_64-linux-musl.tar.xz`, after running the Wayland and
 renderer tests and checking for zero `PT_INTERP` and `DT_NEEDED` entries. The
-build needs `libxkbcommon-static` and `libffi-dev` on Alpine. An aarch64 static
-artifact is not built: the static `libxkbcommon.a` and host `/usr/include` must
+build needs `libxkbcommon-static` and `libffi-dev` on Alpine. With
+`-Dwayland-rust=true` both architectures also cross-build from either one
+without those packages. The default build has no aarch64 static artifact: the static `libxkbcommon.a` and host `/usr/include` must
 match the target, and on native aarch64 Alpine the final link fails because
 `libffi.a` needs `__aarch64_swp4_sync`, which Zig's compiler-rt does not provide.
 
@@ -75,7 +88,7 @@ table:
 file zig-out/bin/ghostty
 ```
 
-The static build compiles the pinned Wayland client sources because Alpine's
+The default static build compiles the pinned Wayland client sources because Alpine's
 `wayland-static` archive contains GCC LTO objects that lld cannot consume. It
 links `libxkbcommon.a` and `libffi.a` for the same musl target.
 

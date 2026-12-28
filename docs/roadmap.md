@@ -7,26 +7,28 @@ This is the single plan for this repository: all current and future work, and th
 ### Shared platform dependencies
 
 Keep the Zig terminal, PTY, specialized fonts, software rasterizer, CRT and
-Metal renderer. Share protocol mechanics with [Tinyland](https://github.com/laputa-systems/tinyland/tree/1ec99ab0ca071aa72c1ae9e824ba141e80944dc2/wayland-client-core)
+Metal renderer. Share protocol mechanics with [Tinyland](https://github.com/laputa-systems/tinyland/tree/2a9c49e9a92e0aadd40fa31b7129ae23cb7cb62c/wayland-client-core)
 and translation with XTTY. Keep independent application state and the fixed
 oracle.
 
-The current Wayland display and its proxies belong to zig-wayland and
-libwayland-client. Tinyland's Rust buffers must belong to the same connection
-as the surface. Move the queue, registry, window, seat, clipboard and IME
-together behind the existing App and Surface boundary. Keep wake independent
-of dispatch and pass typed events, geometry and frame damage across that
-boundary. Check surface version, fractional scaling, disconnects, paste,
-input and release under Sway and the four-terminal harness before removing
-libwayland-client and libffi. Keep compositor, DRM and seat authority outside
-the terminal. Require Crabc and Forge input provenance through the linked
-executable before declaring a C-free Linux build.
+The default build's display and proxies belong to zig-wayland and
+libwayland-client. With `-Dwayland-rust=true` the static library in
+`pkg/wayland-client` owns the connection, queue, proxies and keymap, and
+neither libwayland-client, libffi nor xkbcommon is linked. The Zig frontend is
+the same in both. On native x86-64 and arm64 this candidate matched 140 cases
+and 65 frames under Sway and passed the input method, compositor loss, pixel
+format and paste checks in [the client's guide](SOFTWARE-WAYLAND.md#build).
+Both options pass the same 110 Wayland tests on arm64.
 
-The [keyboard candidate](SOFTWARE-WAYLAND.md) uses
-`-Dwayland-kbvm=true`. Both backends passed 110 Wayland tests and matched
-140 cases and 65 frames under Sway on arm64 after correcting Shift transitions.
-The Rust option still links the toolchain unwinder. Repeat on x86-64 and
-verify the entire client closure before switching. The current AppKit
+1. Build the library with Forge and link the executable with Crabc, and require
+   the input provenance that XTTY's build records. Until then it links the
+   toolchain unwinder, musl and prebuilt Rust std.
+2. Try it on physical hardware with fractional scaling, a real input method and
+   a long session.
+3. Then make it the default and delete the C client build, xkbcommon and libffi.
+
+Keep compositor, DRM and seat authority, widgets and layout outside the shared
+client. The current AppKit
 [shader build](../dist/macos/README.md) pins the standalone XTTY library
 at `32c2cfb`. All 12 hidden Metal comparisons stayed within one channel
 level. Display-link creation failed in that environment, so test actual
@@ -39,7 +41,7 @@ The software Wayland frontend, Zig AppKit and the private engine now use a typed
 - State: active; DB is the subtractive lane of the dual terminal campaign with [XTTY](https://github.com/laputa-systems/xtty/blob/main/docs/roadmap.md), the additive Rust + Zig lane. The first accepted slice is the engine XTTY links: `-Dapp-runtime=host` builds `libghostty-engine.a` from `src/main_engine.zig`, the full surface (PTY, terminal, input encoding, fonts, Metal on macOS and the software renderer on Linux) behind a versioned C ABI. The GTK and public VT packaging cuts have landed. Laputa M2 evidence remains historical.
 - Base: rebased 2026-12-26 onto upstream `277bf810a` (56 commits). Oracle is tag `oracle/2026-12-26` (`c09e690df98da96f7e0f154df9a0be97caf8afb2`). Pre-rebase history is branch `backup/pre-upstream-2026-12-26`.
 - Verified at the oracle: macOS `zig build test -Demit-macos-app=false`, 4565 passed, 32 skipped, xcodebuild unit tests included (pre-rebase tree: 4538 passed, 32 skipped); native aarch64 Alpine software profile, 112 Wayland and 153 renderer tests passed.
-- Failed at the oracle: the static aarch64 software build on native Alpine. The link needs `__aarch64_swp4_sync`, an outline atomic that Alpine's `libffi.a` expects from libgcc and Zig's compiler-rt lacks. Removing libwayland-client removes libffi, so DB1 owns the fix.
+- Failed at the oracle: the static aarch64 software build on native Alpine. The link needs `__aarch64_swp4_sync`, an outline atomic that Alpine's `libffi.a` expects from libgcc and Zig's compiler-rt lacks. `-Dwayland-rust=true` builds it, because it links no libffi.
 - Engine ABI v7 covers a Metal layer the host puts into its own view (or frames as pixels, for a host without a window), the CRT effect, native keycodes, input method text, pointer and its shape, copy, paste with confirmation, titles, key sound, visibility, and screen and selected text. The engine reads no configuration or theme files and discovers no fonts. On Linux it needs only libc. Zig draws and shapes the embedded font and handles the mute socket. The archive is position-independent, so it links into a static PIE on x86_64 and aarch64; XTTY's tests pass on both and on macOS. The host names its terminfo database, and an empty command runs the login shell. Gaps: programs cannot read the clipboard; no child exit code because macOS reports 0.
 - DB3 kernel done: `src/renderer/software/crt.zig` draws `black-phosphor-pulse.glsl` on the CPU, switched by `crt-effect`, on by default only for the engine. `src/renderer/metal/crt_test.zig` runs the vendored shader through Metal on two image sizes, three times and both color modes; all but a few samples in 10,000 differ by at most one level, the rest by at most 6. Only damaged rows and pulsing spans redraw, at 30 frames a second while focused, and nothing wakes without a highlight. A full 3456x2234 redraw of typical text takes about 80 ms of CPU time over up to six threads, counted on a loaded host. Remaining before DB5I: latency at 1080p and 4K on a quiet Linux host, then turning it on for the Wayland release.
 - Fixed on the way, for every runtime: on Linux the last output of a command that exits at once was never drawn, because the read thread left on hangup with data still queued.

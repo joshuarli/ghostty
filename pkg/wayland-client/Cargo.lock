@@ -81,10 +81,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
-name = "ghostty-wayland-keyboard"
+name = "ghostty-wayland-client"
 version = "0.1.0"
 dependencies = [
  "kbvm",
+ "wayland-client",
  "wayland-client-core",
 ]
 
@@ -368,7 +369,7 @@ dependencies = [
 [[package]]
 name = "wayland-client-core"
 version = "0.1.0"
-source = "git+https://github.com/laputa-systems/tinyland?rev=1ec99ab0ca071aa72c1ae9e824ba141e80944dc2#1ec99ab0ca071aa72c1ae9e824ba141e80944dc2"
+source = "git+https://github.com/laputa-systems/tinyland?rev=2a9c49e9a92e0aadd40fa31b7129ae23cb7cb62c#2a9c49e9a92e0aadd40fa31b7129ae23cb7cb62c"
 dependencies = [
  "kbvm",
  "laputa-rustix",

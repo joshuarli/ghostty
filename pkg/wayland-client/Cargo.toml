@@ -1,5 +1,5 @@
 [package]
-name = "ghostty-wayland-keyboard"
+name = "ghostty-wayland-client"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -10,7 +10,8 @@ crate-type = ["staticlib"]
 
 [dependencies]
 kbvm = { git = "https://github.com/laputa-systems/kbvm", rev = "c21a0508a6505639ec0d46e6f21a60de2d83e2e4" }
-wayland-client-core = { git = "https://github.com/laputa-systems/tinyland", rev = "1ec99ab0ca071aa72c1ae9e824ba141e80944dc2" }
+wayland-client = "=0.31.15"
+wayland-client-core = { git = "https://github.com/laputa-systems/tinyland", rev = "2a9c49e9a92e0aadd40fa31b7129ae23cb7cb62c" }
 
 [profile.release]
 lto = "thin"
