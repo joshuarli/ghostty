@@ -3,6 +3,14 @@ set -eu
 ghostty=${1:?usage: software-profile.sh PATH-TO-GHOSTTY}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+interrupt() {
+    trap - EXIT INT TERM HUP
+    rm -rf "$work"
+    kill -s "$1" "$$"
+}
+trap 'interrupt INT' INT
+trap 'interrupt TERM' TERM
+trap 'interrupt HUP' HUP
 export HOME="$work" XDG_CONFIG_HOME="$work/config"
 mkdir -p "$XDG_CONFIG_HOME/ghostty/themes"
 printf 'background = #ff00aa\n' >"$XDG_CONFIG_HOME/ghostty/config.ghostty"
