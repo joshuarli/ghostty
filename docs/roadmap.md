@@ -18,28 +18,40 @@ This is the single plan for this repository: all current and future work, and th
 - `+show-terminfo` prints the terminfo source, for the usr installer's move away from the `+ssh` trick (DB5G).
 - DB1 first cut done: the GTK runtime, Flatpak, Snap, D-Bus, systemd and gettext integration, and the translations are gone, and Linux builds default to the Wayland runtime. The macOS suite and the Linux aarch64 software suite pass, and the OpenGL release profile builds. The `gtk-*` configuration keys stay until DB5F.
 - On baseline x86_64 the CRT kernel called `floorf` once per pixel for each rounding, which no ARM measurement could show. Without that a full redraw takes 2.6 times less CPU time there: six of six interleaved pairs, under Rosetta, 1080p. ARM is unchanged at about 26 ms of CPU time per 1080p redraw. Latency is still unmeasured.
-- Next: the **Handoff** below. Benchmarks wait for a quiet host: the development Mac ran at load 59-87 during the rebase.
+- Next: the **Handoff** below, which is newer than the bullets above. Benchmarks wait for a quiet host.
 - Resume with "resume the dual terminal campaign". Read this Status, the **Handoff** and XTTY's Status. Verify that both main branches are clean and Ghostty contains the revision in XTTY's `engine.lock`.
 
-### Handoff (2026-12-27)
+### Handoff (2026-12-27, evening)
 
-DB1 cuts landed through `ce8f39da71`. Only Linux and macOS are build targets. The Windows, FreeBSD, browser and iOS build paths, Sentry and Breakpad, the stock theme bundle and the graphical inspector are gone. The Swift bridge and C action tags changed together. Black Phosphor, local logging, the reader for existing reports and engine ABI v6 remain.
+**Landed on main** (through `3f65e797d9`): the Windows process paths are gone, so DB1's platform deletion is done. DB5D is done: no native scrollback, history or search. DB4 is done: Ghostty draws only with the embedded font and has no font discovery, Fontconfig or libxml2. Every push and pull request runs the test suite on Linux (`ci.yml`). XTTY's CI also runs the four-terminal comparison, which now covers frames and a tmux session. XTTY pins `33a8bdbe92`.
 
-The macOS suite passed 4564 tests with 28 skips and Xcode passed 300 with one skip. Alpine aarch64 passed 4594 software tests with 42 skips and built OpenGL ReleaseFast. The local report reader was restored after the Mac suite began. Alpine verified empty and populated directories. The follow-up for subsecond timestamps passed the targeted Mac suite (80 tests). XTTY `370147e` pins `8d6f955aaf`. Its tests passed on macOS and both Linux architectures. All 138 reply and key cases agreed on aarch64 and emulated x86_64. The harness does not compare frames, mouse, clipboard or applications.
+**Not landed: branch `work/no-c`**, pushed to origin, eight commits on `3f65e797d9`, head `7cddc66297`. It removes unused CLI commands (part of DB5G) and replaces bitmap glyphs with stb, libpng and zlib, the C mute transport, Oniguruma, Wuffs, the shader compilers in the engine, and FreeType with HarfBuzz on Linux. Each commit message has its own evidence.
 
-Ghostty `8edeff6df5` also removed ConPTY and Windows TinyIo. The focused macOS run passed 232 tests with one skip, including EOF after the writer closes. The Linux suite above preceded this cleanup. XTTY's pin branches from the last combined qualification before the CLI age and POSIX cleanup commits.
+Checked on the branch: at `fbc185cc90` or in the tree committed as it, macOS `zig build test -Demit-macos-app=false` passed 4478 tests with 12 skips, and with `-Dfont-backend=embedded` 4434 with 16 skips. The new font code matched the old FreeType and HarfBuzz path in 398,544 rendered glyphs and 780,000 shaping runs on Linux. Alpine aarch64 last passed in full at `dce5477313`, before the font change: 4497 tests, 21 skips, and the OpenGL ReleaseFast build.
 
-The first XT6 cut landed in Ghostty `c2e6b5a25f`. XTTY `4b2a2ea` pins `d857147d81` and uses the in-tree Zig routines instead of simdutf and Highway. Standalone Ghostty retains both. The Mac tests and `zig build test-lib-vt -Dsimd=false` passed (3489 VT tests, 27 skips). All three engine archives lose ten objects. Both Linux test suites passed and both comparisons matched all 138 cases. Throughput is unmeasured.
+**Not proven on the head:** the full Alpine suite with the OpenGL build, and `zig build test` with the macOS app and Xcode tests. Both were running when the host had to restart and were stopped without a result. Run both again.
 
-1. **Continue DB1** with the remaining Windows process and IO paths in `src/Command.zig` and `src/termio/Exec.zig`. Preserve the Win32 terminal input protocol independently of host OS support. Run the platform suites and move the XTTY pin only after checking both Linux architectures with `sh scripts/test-linux.sh ARCH` and `sh scripts/qualify.sh ARCH` plus `make engine test` on macOS.
-2. **Rest of wave 2** includes DB5D and DB4. Pin no-history reference fixtures before removing search and history. Keep rust_fontconfig until DB4 lands.
-3. **XTTY's no-C closure** (XT6) can run at the same time, one library at a time, each judged by `make qualify`. Put frames into the comparison before the font libraries change.
-4. **Wave 3** as in **Sequence**, then DB6 and DB7, with a 24-hour soak for each release target.
+Next, in order:
+
+1. Land `work/no-c`. Main has since gained this handoff, so rebase the branch or merge it. First get the checks named above to pass on its head. The engine build and the release scripts in `dist/linux` have not run on it either. Then update the stale lines here that name FreeType, HarfBuzz and `src/sound/control.c`, and the packages for the OpenGL profile, which no longer include `fontconfig-dev` or `freetype-dev`.
+2. Move XTTY's `engine.lock` by pull request there, after `make engine test` on macOS and `scripts/test-linux.sh` and `scripts/qualify.sh` on both Linux architectures.
+3. Continue XT6. C and C++ left after the branch: glslang and SPIRV-Cross for runtime GLSL in standalone macOS Ghostty, simdutf, Highway and `src/simd/*.cpp` in standalone builds, libwayland-client and xkbcommon in the native Linux frontend, glad for OpenGL, and two shims in `pkg/macos`.
+4. Wave 3 as in **Sequence**: DB2, DB5F and the rest of DB5G. DB5I waits for Linux hardware. Then DB6 and DB7, with a 24-hour soak for each release target.
+
+**No history: what is and is not gone.** Zero rows are retained, and a test on main holds page memory constant under output and resizes. Private memory in an aarch64 container, idle, then after 8 runs of 13 MB of output, then after resizes, in KB: oracle 14236, 19576, 23828; Ghostty 11528, 15476, 16068; XTTY 14912, 16572, 15700. After the first run Ghostty and XTTY stay flat. The shared `PageList` stays, as do about 1,355 lines in `src/terminal/compress/` and 410 compression lines in `PageList.zig`. Nothing in production calls `PageList.compress`, and the engine archive contains only `PageList.Node.restore` (1,844 bytes) of it. Do not rewrite the page storage to save lines: it has no measured benefit and costs upstream rebases.
+
+**Costs to know about:**
+
+- Emoji, CJK, Nerd Font symbols and U+FFFD draw as hollow boxes, because only the embedded font exists.
+- Terminal throughput, median instructions in millions, native arm64 macOS, oracle / with simd / without simd: ASCII 1549/1526/1617, mixed UTF-8 7040/7088/6639, short lines 3831/3808/3882, scroll region 1978/1955/1997, base64 images 170/144/275. The engine uses the build without simd. x86_64 is not measured.
+- On `work/no-c`, image decoding takes 2.2 to 2.8 times the CPU time of Wuffs, and 217 of 60,000 generated files, all damaged, that Wuffs accepted are now rejected. JPEG background images, the `link` key and `freetype-load-flags` are gone. Glyph drawing is faster than FreeType at the three sizes measured.
 
 What the runs taught:
 
-- The Linux suite needs a system font, or four font discovery tests fail. In an `alpine:3` container, set up as in XTTY's `scripts/oracle-container.sh`, add `font-dejavu fontconfig`.
-- Build the OpenGL profile without `-Dtarget`, which turns off the system library paths, and with `mesa-dev mesa-gles fontconfig-dev freetype-dev` installed.
+- The Linux suite no longer needs a system font. Fontconfig caused its earlier hang.
+- `-Dfont-backend=embedded` on `work/no-c` builds and tests the Linux font code on macOS.
+- Build the OpenGL profile without `-Dtarget`, which turns off the system library paths. Building the oracle tag needs `-Dversion-string=1.4.0`.
+- Zig prints "failed command" for passing tests that wrote to stderr. Judge a run by its exit status and Build Summary.
 - Run one container job at a time. The container VM crashed under more.
 
 Owner decisions (2026-12-27):
@@ -54,7 +66,7 @@ Owner decisions (2026-12-27):
 DB5 A–J are owner-approved (2026-12-26). XTTY owns the shared harness and fixture contract.
 
 1. Wave 1 is done except for the latency of the CRT kernel on a quiet Linux host (DB3).
-2. Wave 2, after the harness runs in both repositories: finish platform deletion (DB1, DB5E done), the search and history cut (DB5D), the embedded font (DB4). Each is judged by the harness, so none starts before it exists.
+2. Wave 2 is done: platform deletion (DB1, DB5E), the search and history cut (DB5D) and the embedded font (DB4).
 3. Wave 3, after DB1 settles the build graph and DB-X fixes the ABI: the native macOS frontend (DB2), the compiled profile (DB5F), the CLI cut (DB5G).
 4. DB5I after DB3 parity, then DB6 and DB7.
 
