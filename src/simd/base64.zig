@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const options = @import("build_options");
 const assert = @import("../quirks.zig").inlineAssert;
 const base64_scalar = @import("base64_scalar.zig");
@@ -36,7 +37,9 @@ pub fn decode(input: []const u8, output: []u8) error{Base64Invalid}![]const u8 {
     return decodeZig(input, output);
 }
 
-fn decodeZig(
+// Inlining into callers with high register pressure spills the shuffle masks
+// and rematerializes the alphabet constants for every 16 bytes on arm64.
+noinline fn decodeZig(
     input_raw: []const u8,
     output: []u8,
 ) error{Base64Invalid}![]const u8 {
@@ -46,7 +49,7 @@ fn decodeZig(
     assert(output.len >= size);
     var consumed: usize = 0;
     var written: usize = 0;
-    if (comptime (std.simd.suggestVectorLength(u8) orelse 0) >= 16) {
+    if (comptime builtin.cpu.arch == .aarch64 and (std.simd.suggestVectorLength(u8) orelse 0) >= 16) {
         while (input.len - consumed >= 16) {
             const block = try decodeBlock(input[consumed..][0..16].*);
             output[written..][0..12].* = block;
