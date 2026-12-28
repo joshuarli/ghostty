@@ -116,8 +116,11 @@ test "line" {
 
     try testing.expectEqual(@as(usize, 5), line.getGlyphCount());
 
-    // TODO: this is a garbage value but should work...
-    const bounds = line.getBoundsWithOptions(.{});
-    _ = bounds;
-    //std.log.warn("bounds={}", .{bounds});
+    var ascent: f64 = undefined;
+    var descent: f64 = undefined;
+    const width = line.getTypographicBounds(&ascent, &descent, null);
+    const bounds = line.getBoundsWithOptions(.{ .exclude_leading = true });
+    try testing.expectApproxEqAbs(width, bounds.size.width, 0.001);
+    try testing.expectApproxEqAbs(ascent + descent, bounds.size.height, 0.001);
+    try testing.expectApproxEqAbs(-descent, bounds.origin.y, 0.001);
 }

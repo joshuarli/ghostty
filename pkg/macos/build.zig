@@ -89,9 +89,6 @@ pub fn build(b: *std.Build) !void {
         .file = b.path("os/zig_macos.c"),
         .flags = &.{"-std=c99"},
     });
-    lib.root_module.addCSourceFile(.{
-        .file = b.path("text/ext.c"),
-    });
 
     inline for (.{ lib.root_module, module }) |mod| {
         try linkFrameworks(if (target.result.os.tag == .macos) .macos else .all, mod);
