@@ -124,7 +124,7 @@ pub const Window = struct {
 
         var i: usize = 0;
         while (i < 50 and !self.configured) : (i += 1) {
-            _ = conn.display.dispatch();
+            try conn.wait(-1);
         }
         if (!self.configured) {
             self.width = 800;

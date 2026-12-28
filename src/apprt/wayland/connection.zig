@@ -141,17 +141,19 @@ pub const Connection = struct {
         if (self.seat) |seat| if (seat.repeatTimeoutMs()) |repeat_ms| {
             timeout = if (timeout < 0) repeat_ms else @min(timeout, repeat_ms);
         };
-        switch (self.display.flush()) {
-            .SUCCESS, .AGAIN => {},
+        const events: i16 = switch (self.display.flush()) {
+            .SUCCESS => linux.POLL.IN,
+            // The socket is full. Return once the rest can be sent.
+            .AGAIN => linux.POLL.IN | linux.POLL.OUT,
             else => {
                 self.display.cancelRead();
                 return error.FlushFailed;
             },
-        }
+        };
         self.poll_fds.clearRetainingCapacity();
         try self.poll_fds.append(self.alloc, .{
             .fd = self.display.getFd(),
-            .events = linux.POLL.IN,
+            .events = events,
             .revents = 0,
         });
         try self.poll_fds.append(self.alloc, .{
