@@ -3,7 +3,8 @@ const Allocator = std.mem.Allocator;
 const posix = std.posix;
 const wayland = @import("wayland");
 const wl = wayland.client.wl;
-const xkbcommon = @import("xkbcommon");
+const use_kbvm = @import("build_options").wayland_kbvm;
+const Keymap = @import("keymap.zig").Keymap;
 const input = @import("../../input.zig");
 const keycodes = @import("../../input/keycodes.zig");
 const keysyms = input.keysym;
@@ -35,9 +36,7 @@ pub const Seat = struct {
     last_serial: u32 = 0,
     key_repeat: KeyRepeat = .{},
 
-    xkb_ctx: ?*xkbcommon.xkb_context = null,
-    xkb_keymap: ?*xkbcommon.xkb_keymap = null,
-    xkb_state: ?*xkbcommon.xkb_state = null,
+    keymap: ?Keymap = null,
 
     pointer_x: f64 = 0,
     pointer_y: f64 = 0,
@@ -51,11 +50,6 @@ pub const Seat = struct {
             .seat = seat,
             .events = events,
         };
-        self.xkb_ctx = xkbcommon.xkb_context_new(xkbcommon.XKB_CONTEXT_NO_FLAGS);
-        if (self.xkb_ctx == null) {
-            alloc.destroy(self);
-            return error.XkbContextFailed;
-        }
         seat.setListener(*Seat, onSeatEvent, self);
         return self;
     }
@@ -63,9 +57,7 @@ pub const Seat = struct {
     pub fn deinit(self: *Seat) void {
         if (self.keyboard) |k| k.release();
         if (self.pointer) |p| p.release();
-        if (self.xkb_state) |s| xkbcommon.xkb_state_unref(s);
-        if (self.xkb_keymap) |k| xkbcommon.xkb_keymap_unref(k);
-        if (self.xkb_ctx) |c| xkbcommon.xkb_context_unref(c);
+        if (self.keymap) |map| map.deinit();
         self.alloc.destroy(self);
     }
 
@@ -75,14 +67,19 @@ pub const Seat = struct {
 
     pub fn tickRepeat(self: *Seat) void {
         const keycode = self.key_repeat.due(nowMs()) orelse return;
-        self.emitKey(keycode, .repeat);
+        _ = self.emitKey(keycode, .repeat);
     }
 
-    fn emitKey(self: *Seat, keycode: u32, action: input.Action) void {
-        const state = self.xkb_state orelse return;
-        const keysym = xkbcommon.xkb_state_key_get_one_sym(state, keycode);
-        const unshifted = self.unshiftedCodepoint(keycode);
-        const text = printable(keysym);
+    fn emitKey(self: *Seat, keycode: u32, action: input.Action) bool {
+        const map = self.keymap orelse return false;
+        const key = map.lookup(keycode);
+        if (!key.valid) {
+            self.clearKeymap();
+            log.warn("key lookup failed, keyboard input disabled", .{});
+            return false;
+        }
+        const unshifted = printable(key.unshifted);
+        const text = printable(key.codepoint);
         var utf8_buf: [4]u8 = undefined;
         const utf8_len = if (text != 0) std.unicode.utf8Encode(text, &utf8_buf) catch 0 else 0;
 
@@ -90,73 +87,28 @@ pub const Seat = struct {
             if (entry.native == keycode) break entry.key;
         } else .unidentified;
 
+        const logical = keysyms.logical(physical, key.symbol, unshifted);
+        if (use_kbvm and action != .repeat) {
+            self.keymap.?.updateModifier(logical, action == .press, &self.mods);
+        }
         const ev = input.KeyEvent{
             .action = action,
-            .key = keysyms.logical(physical, keysym, unshifted),
+            .key = logical,
             .mods = self.mods,
-            .consumed_mods = .{
-                .shift = self.consumed(keycode, xkbcommon.XKB_MOD_NAME_SHIFT),
-                .alt = self.consumed(keycode, xkbcommon.XKB_MOD_NAME_ALT),
-            },
+            .consumed_mods = key.consumedMods(),
             .composing = false,
             .utf8 = utf8_buf[0..utf8_len],
             .unshifted_codepoint = unshifted,
         };
         if (self.events.key_fn) |f| _ = f(self.events.key_ud, ev);
+        return key.repeats;
     }
 
-    /// Whether the key considers the modifier, held or not, to choose its character.
-    fn consumed(self: *const Seat, keycode: u32, name: [*:0]const u8) bool {
-        const mod = xkbcommon.xkb_keymap_mod_get_index(self.xkb_keymap, name);
-        return xkbcommon.xkb_state_mod_index_is_consumed(self.xkb_state, keycode, mod) == 1;
-    }
-
-    /// The character that the key types without modifiers, or zero.
-    fn unshiftedCodepoint(self: *const Seat, keycode: u32) u21 {
-        const keymap = self.xkb_keymap orelse return 0;
-        const state = self.xkb_state orelse return 0;
-        const layout = xkbcommon.xkb_state_key_get_layout(state, keycode);
-        if (layout == xkbcommon.XKB_LAYOUT_INVALID) return 0;
-        var syms: [*c]const xkbcommon.xkb_keysym_t = null;
-        const len = xkbcommon.xkb_keymap_key_get_syms_by_level(keymap, keycode, layout, 0, &syms);
-        return if (len == 1) printable(syms[0]) else 0;
-    }
-
-    fn updateMods(self: *Seat) void {
-        var mods: input.Mods = .{};
-        if (self.xkb_state) |st| {
-            if (xkbcommon.xkb_state_mod_name_is_active(
-                st,
-                xkbcommon.XKB_MOD_NAME_SHIFT,
-                xkbcommon.XKB_STATE_MODS_EFFECTIVE,
-            ) == 1) mods.shift = true;
-            if (xkbcommon.xkb_state_mod_name_is_active(
-                st,
-                xkbcommon.XKB_MOD_NAME_CTRL,
-                xkbcommon.XKB_STATE_MODS_EFFECTIVE,
-            ) == 1) mods.ctrl = true;
-            if (xkbcommon.xkb_state_mod_name_is_active(
-                st,
-                xkbcommon.XKB_MOD_NAME_ALT,
-                xkbcommon.XKB_STATE_MODS_EFFECTIVE,
-            ) == 1) mods.alt = true;
-            if (xkbcommon.xkb_state_mod_name_is_active(
-                st,
-                xkbcommon.XKB_MOD_NAME_LOGO,
-                xkbcommon.XKB_STATE_MODS_EFFECTIVE,
-            ) == 1) mods.super = true;
-            if (xkbcommon.xkb_state_mod_name_is_active(
-                st,
-                "Caps_Lock",
-                xkbcommon.XKB_STATE_MODS_EFFECTIVE,
-            ) == 1) mods.caps_lock = true;
-            if (xkbcommon.xkb_state_mod_name_is_active(
-                st,
-                "Num_Lock",
-                xkbcommon.XKB_STATE_MODS_EFFECTIVE,
-            ) == 1) mods.num_lock = true;
-        }
-        self.mods = mods;
+    fn clearKeymap(self: *Seat) void {
+        self.key_repeat.cancel();
+        if (self.keymap) |map| map.deinit();
+        self.keymap = null;
+        self.mods = .{};
     }
 };
 
@@ -175,6 +127,7 @@ fn onSeatEvent(seat: *wl.Seat, event: wl.Seat.Event, self: *Seat) void {
             } else if (self.keyboard) |k| {
                 k.release();
                 self.keyboard = null;
+                self.clearKeymap();
             }
             if (c.capabilities.pointer) {
                 if (self.pointer == null) {
@@ -202,36 +155,15 @@ fn onKeyboardEvent(
     _ = kb;
     switch (event) {
         .keymap => |km| {
-            defer _ = std.c.close(km.fd);
-            self.key_repeat.cancel();
-            if (km.format != .xkb_v1) return;
-            const map_str = posix.mmap(
-                null,
-                km.size,
-                .{ .READ = true },
-                .{ .TYPE = .PRIVATE },
-                km.fd,
-                0,
-            ) catch |err| {
-                log.warn("keymap mmap failed err={}", .{err});
+            self.clearKeymap();
+            if (km.format != .xkb_v1) {
+                _ = std.c.close(km.fd);
+                return;
+            }
+            self.keymap = Keymap.read(km.fd, km.size) catch |err| {
+                log.warn("keyboard input disabled err={}", .{err});
                 return;
             };
-            defer posix.munmap(@alignCast(map_str));
-            if (self.xkb_state) |s| xkbcommon.xkb_state_unref(s);
-            self.xkb_state = null;
-            if (self.xkb_keymap) |k| xkbcommon.xkb_keymap_unref(k);
-            self.xkb_keymap = xkbcommon.xkb_keymap_new_from_string(
-                self.xkb_ctx,
-                map_str.ptr,
-                xkbcommon.XKB_KEYMAP_FORMAT_TEXT_V1,
-                xkbcommon.XKB_KEYMAP_COMPILE_NO_FLAGS,
-            );
-            if (self.xkb_keymap) |keymap| {
-                self.xkb_state = xkbcommon.xkb_state_new(keymap);
-            } else {
-                log.err("compositor keymap failed to compile; keyboard input is disabled", .{});
-            }
-            self.updateMods();
         },
         .enter => |e| {
             self.last_serial = e.serial;
@@ -240,40 +172,28 @@ fn onKeyboardEvent(
         .leave => |e| {
             self.last_serial = e.serial;
             self.key_repeat.cancel();
+            if (use_kbvm) {
+                if (self.keymap) |*map| map.held = .empty;
+            }
             if (self.events.focus_fn) |f| f(self.events.focus_ud, false);
         },
         .key => |k| {
             self.last_serial = k.serial;
-            const state = self.xkb_state orelse return;
-            const keycode = k.key + 8;
-            const action: input.Action = if (k.state == .pressed) .press else .release;
-
-            _ = xkbcommon.xkb_state_update_key(state, keycode, @intCast(@intFromEnum(k.state)));
-            self.updateMods();
-            self.emitKey(keycode, action);
-
-            switch (action) {
-                .press => if (self.xkb_keymap) |keymap| {
-                    if (xkbcommon.xkb_keymap_key_repeats(keymap, keycode) != 0) {
-                        self.key_repeat.press(keycode, nowMs());
-                    }
-                },
-                else => self.key_repeat.release(keycode),
+            const map = self.keymap orelse return;
+            const keycode = std.math.add(u32, k.key, 8) catch return;
+            const pressed = k.state == .pressed;
+            if (!use_kbvm) self.mods = map.updateKey(keycode, pressed);
+            const repeats = self.emitKey(keycode, if (pressed) .press else .release);
+            if (!pressed) {
+                self.key_repeat.release(keycode);
+            } else if (repeats) {
+                self.key_repeat.press(keycode, nowMs());
             }
         },
         .modifiers => |m| {
             self.last_serial = m.serial;
-            if (self.xkb_state) |st| {
-                _ = xkbcommon.xkb_state_update_mask(
-                    st,
-                    m.mods_depressed,
-                    m.mods_latched,
-                    m.mods_locked,
-                    m.group,
-                    0,
-                    0,
-                );
-                self.updateMods();
+            if (self.keymap) |*map| {
+                self.mods = map.modifiers(m.mods_depressed, m.mods_latched, m.mods_locked, m.group);
             }
         },
         .repeat_info => |r| self.key_repeat.configure(r.rate, r.delay),
@@ -286,8 +206,7 @@ fn nowMs() i64 {
 
 /// The character that a keysym types. The encoders derive control characters
 /// from the key and its modifiers, so those are not text.
-fn printable(keysym: u32) u21 {
-    const cp = xkbcommon.xkb_keysym_to_utf32(keysym);
+fn printable(cp: u32) u21 {
     if (cp < 0x20 or (cp >= 0x7f and cp < 0xa0) or cp > 0x10ffff) return 0;
     return @intCast(cp);
 }
@@ -348,12 +267,11 @@ fn onPointerEvent(
 
 test "keys follow the keymap" {
     const testing = std.testing;
-    const ctx = xkbcommon.xkb_context_new(xkbcommon.XKB_CONTEXT_NO_DEFAULT_INCLUDES) orelse return error.XkbContextFailed;
     // Keycodes are those of Q, Escape and F1. The keymap types a, A and @ with
     // the first, and turns the others into b and Up.
     const text =
         \\xkb_keymap {
-        \\  xkb_keycodes { <Q> = 24; <ESC> = 9; <F1> = 67; };
+        \\  xkb_keycodes { <Q> = 24; <ESC> = 9; <F1> = 67; <LFSH> = 50; <RTSH> = 62; };
         \\  xkb_types {
         \\    virtual_modifiers LevelThree;
         \\    type "ONE_LEVEL" { modifiers = none; };
@@ -365,9 +283,11 @@ test "keys follow the keymap" {
         \\  };
         \\  xkb_compat { };
         \\  xkb_symbols {
-        \\    key <Q> { type = "TEXT", [ a, A, at ] };
+        \\    key <Q> { type = "TEXT", [ a, A, at ], [ eacute, Eacute, EuroSign ], repeat = yes };
+        \\    key <LFSH> { [ Shift_L ], actions[Group1] = [ SetMods(modifiers=Shift) ], repeat = no };
+        \\    key <RTSH> { [ Shift_R ], actions[Group1] = [ SetMods(modifiers=Shift) ], repeat = no };
         \\    key <ESC> { type = "ONE_LEVEL", [ b ] };
-        \\    key <F1> { type = "ONE_LEVEL", [ Up ] };
+        \\    key <F1> { type = "ONE_LEVEL", [ Up ], repeat = no };
         \\  };
         \\};
     ;
@@ -388,20 +308,12 @@ test "keys follow the keymap" {
         .alloc = testing.allocator,
         .seat = undefined,
         .events = .{ .key_fn = Recorder.onKey, .key_ud = &recorder },
-        .xkb_ctx = ctx,
     };
-    defer {
-        if (seat.xkb_state) |s| xkbcommon.xkb_state_unref(s);
-        if (seat.xkb_keymap) |k| xkbcommon.xkb_keymap_unref(k);
-        xkbcommon.xkb_context_unref(ctx);
-    }
-    seat.xkb_keymap = xkbcommon.xkb_keymap_new_from_string(
-        ctx,
-        text,
-        xkbcommon.XKB_KEYMAP_FORMAT_TEXT_V1,
-        xkbcommon.XKB_KEYMAP_COMPILE_NO_FLAGS,
-    ) orelse return error.XkbKeymapFailed;
-    seat.xkb_state = xkbcommon.xkb_state_new(seat.xkb_keymap) orelse return error.XkbStateFailed;
+    defer seat.clearKeymap();
+    const fd = try posix.memfd_create("keymap", 0);
+    const bytes = text ++ "\x00";
+    try testing.expectEqual(@as(isize, bytes.len), std.c.write(fd, bytes.ptr, bytes.len));
+    seat.keymap = try Keymap.read(fd, bytes.len);
 
     const Case = struct { u32, u32, input.Key, []const u8, u21, input.Mods };
     for ([_]Case{
@@ -414,9 +326,9 @@ test "keys follow the keymap" {
         .{ 67, 1 << 2, .arrow_up, "", 0, .{ .ctrl = true } },
     }) |case| {
         const keycode, const mask, const key, const utf8, const unshifted, const mods = case;
-        _ = xkbcommon.xkb_state_update_mask(seat.xkb_state, mask, 0, 0, 0, 0, 0);
-        seat.updateMods();
-        seat.emitKey(keycode, .press);
+        seat.mods = seat.keymap.?.modifiers(mask, 0, 0, 0);
+        const repeats = seat.emitKey(keycode, .press);
+        if (keycode != 9) try testing.expectEqual(keycode == 24, repeats);
         try testing.expectEqual(key, recorder.event.key);
         try testing.expectEqualStrings(utf8, recorder.event.utf8);
         try testing.expectEqual(unshifted, recorder.event.unshifted_codepoint);
@@ -424,6 +336,37 @@ test "keys follow the keymap" {
         try testing.expectEqual(keycode == 24, recorder.event.consumed_mods.shift);
         try testing.expect(!recorder.event.consumed_mods.alt);
     }
+
+    seat.mods = seat.keymap.?.modifiers(0, 0, 0, 0);
+    for ([_]struct { u32, wl.Keyboard.KeyState, bool }{
+        .{ 42, .pressed, true },
+        .{ 54, .pressed, true },
+        .{ 42, .released, true },
+        .{ 54, .released, false },
+    }) |transition| {
+        onKeyboardEvent(undefined, .{ .key = .{
+            .serial = 1,
+            .time = 0,
+            .key = transition[0],
+            .state = transition[1],
+        } }, &seat);
+        try testing.expectEqual(transition[2], recorder.event.mods.shift);
+    }
+
+    seat.mods = seat.keymap.?.modifiers(0, 1, 1 << 2, 1);
+    try testing.expect(seat.emitKey(24, .repeat));
+    try testing.expectEqual(input.Action.repeat, recorder.event.action);
+    try testing.expectEqualStrings("É", recorder.event.utf8);
+    try testing.expectEqual(@as(u21, 'é'), recorder.event.unshifted_codepoint);
+    try testing.expectEqual(input.Mods{ .shift = true, .ctrl = true }, recorder.event.mods);
+
+    seat.key_repeat.configure(30, 500);
+    seat.key_repeat.press(24, 0);
+    const empty = try posix.memfd_create("invalid-keymap", 0);
+    onKeyboardEvent(undefined, .{ .keymap = .{ .fd = empty, .format = .xkb_v1, .size = 0 } }, &seat);
+    try testing.expect(seat.keymap == null);
+    try testing.expect(seat.mods.empty());
+    try testing.expect(seat.key_repeat.timeoutMs(500) == null);
 }
 
 test "linux xkb keycode maps to physical key" {
