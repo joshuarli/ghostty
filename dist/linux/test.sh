@@ -26,4 +26,5 @@ export PATH ZIG_GLOBAL_CACHE_DIR="$PWD/.zig-cache/global"
 # to read, and the build would then report revision 0000000.
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
 
+dist/linux/test-forge-inputs.sh
 exec zig build test -Dapp-runtime=wayland -Drenderer=software --summary all
