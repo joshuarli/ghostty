@@ -25,6 +25,26 @@ Native debug build:
 zig build -Dapp-runtime=wayland -Drenderer=software
 ```
 
+For the experimental keyboard backend, add `-Dwayland-kbvm=true`. It needs
+Cargo and the Rust standard library for the matching Linux GNU or musl target.
+The build links a static Rust library and skips the xkbcommon headers and
+library. The default still uses xkbcommon. Both builds use Wayland and libffi.
+The Zig linker needs Rust's unwind runtime even with static musl. For now it
+links `self-contained/libunwind.a` from `rustc --print target-libdir` on musl
+and `gcc_s` on GNU. Remove this explicit linkage when the final linker supplies
+Rust's native runtime dependencies. Keep this backend opt-in until Forge
+qualifies the complete software build.
+
+The seat transfers each XKB v1 keymap descriptor to the backend. The Rust
+backend uses Tinyland's `wayland-client-core` to read up to 4 MiB and compile
+the map with the same kbvm revision as XTTY. It takes the layout group and
+effective modifiers from the compositor. Zig still handles repeat timing,
+key bindings and terminal encoding. Replacing a map cancels repeat. A failed
+load disables key events until a valid map arrives.
+
+Run `zig build test -Dapp-runtime=wayland -Drenderer=software -Dtest-filter=wayland`
+with and without `-Dwayland-kbvm=true` to compare the same seat cases.
+
 Static musl release build for x86_64:
 
 ```sh

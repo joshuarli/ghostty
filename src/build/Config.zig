@@ -21,6 +21,7 @@ xcframework_target: XCFrameworkTarget = .universal,
 
 /// Comptime interfaces
 app_runtime: ApprtRuntime = .none,
+wayland_kbvm: bool = false,
 renderer: RendererBackend = .opengl,
 font_backend: FontBackend = .embedded,
 
@@ -153,6 +154,15 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
         .software
     else
         RendererBackend.default(target.result);
+
+    config.wayland_kbvm = b.option(
+        bool,
+        "wayland-kbvm",
+        "Use the Rust kbvm keyboard backend for software Wayland.",
+    ) orelse false;
+    if (config.wayland_kbvm and (config.app_runtime != .wayland or config.renderer != .software)) {
+        @panic("-Dwayland-kbvm requires -Dapp-runtime=wayland -Drenderer=software");
+    }
 
     if (config.app_runtime == .host and config.renderer != .software and config.renderer != .metal) {
         @panic("-Dapp-runtime=host requires -Drenderer=software or metal");
@@ -553,6 +563,7 @@ pub fn addOptions(self: *const Config, step: *std.Build.Step.Options) !void {
     // support all types.
     step.addOption(ApprtRuntime, "app_runtime", self.app_runtime);
     step.addOption(FontBackend, "font_backend", self.font_backend);
+    step.addOption(bool, "wayland_kbvm", self.wayland_kbvm);
     step.addOption(RendererBackend, "renderer", self.renderer);
     step.addOption(ExeEntrypoint, "exe_entrypoint", self.exe_entrypoint);
     step.addOption(bool, "shader_compilers", self.shaderCompilers());
