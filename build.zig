@@ -134,7 +134,7 @@ pub fn build(b: *std.Build) !void {
     // Runtime "none" is libghostty, "host" is the static engine for XTTY and
     // anything else is an executable.
     if (config.app_runtime == .host) {
-        if (config.target.result.os.tag == .macos and config.renderer == .metal) {
+        if (config.target.result.os.tag == .macos and config.target.result.cpu.arch == .aarch64 and config.renderer == .metal) {
             if (resources) |v| try @import("src/build/AppKit.zig").add(b, &deps, v.terminfo_source);
         }
         const engine = try buildpkg.GhosttyLib.initStatic(b, &deps);

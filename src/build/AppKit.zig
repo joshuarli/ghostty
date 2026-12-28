@@ -36,5 +36,12 @@ pub fn add(b: *std.Build, deps: *const SharedDeps, terminfo: std.Build.LazyPath)
 
     const run = b.addRunArtifact(try executable(b, deps, true));
     run.has_side_effects = true;
-    b.step("test-appkit", "Exercise the hidden AppKit window and PTY").dependOn(&run.step);
+    const cli = b.addSystemCommand(&.{"sh"});
+    cli.addFileArg(b.path("dist/macos/test-appkit.sh"));
+    cli.addDirectoryArg(output);
+    _ = cli.addOutputDirectoryArg("cli");
+    cli.has_side_effects = true;
+    const test_step = b.step("test-appkit", "Check the bundle, CLI, hidden AppKit window and PTY");
+    test_step.dependOn(&cli.step);
+    test_step.dependOn(&run.step);
 }
