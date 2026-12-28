@@ -1,59 +1,11 @@
 const std = @import("std");
-const assert = std.debug.assert;
-const Allocator = std.mem.Allocator;
 const c = @import("c.zig").c;
 const logpkg = @import("log.zig");
 const Log = logpkg.Log;
 
-/// This should be called once at the start of the program to intialize
-/// some required state for signpost logging.
-///
-/// This is all to workaround a Zig bug:
-/// https://github.com/ziglang/zig/issues/24370
 pub fn init() void {
-    if (__dso_handle != null) return;
-
-    const sym = comptime sym: {
-        const root = @import("root");
-
-        // If we have a main function, use that as the symbol.
-        if (@hasDecl(root, "main")) break :sym root.main;
-
-        // Otherwise, we're in a library, so we just use the first
-        // function in our root module. I actually don't know if this is
-        // all required or if we can just use the real `__dso_handle` symbol,
-        // but this seems to work for now.
-        for (@typeInfo(root).@"struct".decl_names) |decl_name| {
-            const decl = @field(root, decl_name);
-            if (@typeInfo(@TypeOf(decl)) == .@"fn") break :sym decl;
-        }
-
-        @compileError("no functions found in root module");
-    };
-
-    // Since __dso_handle is not automatically populated by the linker,
-    // we populate it by looking up the main function's module address
-    // which should be a mach-o header.
-    var info: DlInfo = undefined;
-    const result = dladdr(sym, &info);
-    assert(result != 0);
-    __dso_handle = @ptrCast(@alignCast(info.dli_fbase));
+    _ = @import("c.zig").imageHeader();
 }
-
-/// This should REALLY be an extern var that is populated by the linker,
-/// but there is a Zig bug: https://github.com/ziglang/zig/issues/24370
-var __dso_handle: ?*c.mach_header = null;
-
-// Import the necessary C functions and types
-extern "c" fn dladdr(addr: ?*const anyopaque, info: *DlInfo) c_int;
-
-// Define the Dl_info structure
-const DlInfo = extern struct {
-    dli_fname: [*:0]const u8, // Pathname of shared object
-    dli_fbase: ?*anyopaque, // Base address of shared object
-    dli_sname: [*:0]const u8, // Name of nearest symbol
-    dli_saddr: ?*anyopaque, // Address of nearest symbol
-};
 
 /// Checks whether signpost logging is enabled for the given log handle.
 /// Returns true if signposts will be recorded for this log, false otherwise.
@@ -105,12 +57,9 @@ fn emitWithName(
     typ: Type,
     comptime name: [:0]const u8,
 ) void {
-    // Init must be called by this point.
-    assert(__dso_handle != null);
-
     var buf: [2]u8 = @splat(0);
     c._os_signpost_emit_with_name_impl(
-        __dso_handle,
+        @import("c.zig").imageHeader(),
         @ptrCast(log),
         @backingInt(typ),
         @backingInt(id),

@@ -341,13 +341,6 @@ pub fn add(
                 "macos",
                 macos_dep.module("macos"),
             );
-            step.root_module.linkLibrary(
-                macos_dep.artifact("macos"),
-            );
-            try static_libs.append(
-                b.allocator,
-                macos_dep.artifact("macos").getEmittedBin(),
-            );
         }
 
         if (self.config.renderer == .opengl) {

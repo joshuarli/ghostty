@@ -1,5 +1,4 @@
 const std = @import("std");
-const builtin = @import("builtin");
 const apple_sdk = @import("apple_sdk");
 const translate_c = @import("translate_c");
 
@@ -76,46 +75,15 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
     });
 
-    const lib = b.addLibrary(.{
-        .name = "macos",
-        .root_module = b.createModule(.{
-            .target = target,
-            .optimize = optimize,
-        }),
-        .linkage = .static,
-    });
-
-    lib.root_module.addCSourceFile(.{
-        .file = b.path("os/zig_macos.c"),
-        .flags = &.{"-std=c99"},
-    });
-
-    inline for (.{ lib.root_module, module }) |mod| {
-        try linkFrameworks(if (target.result.os.tag == .macos) .macos else .all, mod);
-    }
-    try apple_sdk.addPaths(b, lib);
-    b.installArtifact(lib);
+    try linkFrameworks(if (target.result.os.tag == .macos) .macos else .all, module);
 
     {
         const test_exe = b.addTest(.{
             .name = "test",
-            .root_module = b.createModule(.{
-                .root_source_file = b.path("main.zig"),
-                .target = target,
-                .optimize = optimize,
-            }),
+            .root_module = module,
         });
         if (target.result.os.tag.isDarwin()) {
             try apple_sdk.addPaths(b, test_exe);
-        }
-        test_exe.root_module.linkLibrary(lib);
-
-        var it = module.import_table.iterator();
-        while (it.next()) |entry| {
-            test_exe.root_module.addImport(
-                entry.key_ptr.*,
-                entry.value_ptr.*,
-            );
         }
 
         b.installArtifact(test_exe);
