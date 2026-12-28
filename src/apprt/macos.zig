@@ -586,12 +586,22 @@ pub fn showConfig(alloc: std.mem.Allocator, writer: *std.Io.Writer) !void {
     try formatter.format(writer);
 }
 
-pub fn run(command: []const [*:0]const u8, comptime check: bool) !void {
+pub const Effect = struct {
+    metal: ?[:0]const u8 = null,
+    animation: @import("../config.zig").CustomShaderAnimation = .true,
+};
+
+pub fn run(command: []const [*:0]const u8, effect: Effect, comptime check: bool) !void {
     const pool = objc.AutoreleasePool.init();
     defer pool.deinit();
     const app = objc.getClass("NSApplication").?.msgSend(Object, "sharedApplication", .{});
     _ = app.msgSend(bool, "setActivationPolicy:", .{@as(isize, if (check) 1 else 0)});
     var opts = options(command, check);
+    if (effect.metal) |source| {
+        opts.crt_effect = false;
+        opts.metal_source = source.ptr;
+    }
+    opts.shader_animation = @intCast(@intFromEnum(effect.animation));
     const frame = Rect.init(0, 0, @floatFromInt(opts.width), @floatFromInt(opts.height));
     const window = objc.getClass("NSWindow").?.msgSend(Object, "alloc", .{}).msgSend(
         Object, "initWithContentRect:styleMask:backing:defer:", .{ frame, @as(usize, 15), @as(usize, 2), false },
@@ -615,6 +625,7 @@ pub fn run(command: []const [*:0]const u8, comptime check: bool) !void {
         if (engine.ghostty_engine_new(&bad, &session) != .invalid_argument or session != null)
             return error.InvalidAnimationAccepted;
         bad = opts;
+        bad.crt_effect = true;
         bad.metal_source = "custom";
         if (engine.ghostty_engine_new(&bad, &session) != .invalid_argument or session != null)
             return error.ConflictingEffects;

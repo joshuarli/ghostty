@@ -22,6 +22,7 @@ fn renderShader(
     height: usize,
     params: crt.Params,
     time_s: f32,
+    runtime: ?[:0]const u8,
 ) ![]u32 {
     const format: mtl.MTLPixelFormat = if (params.linear) .rgba8unorm_srgb else .rgba8unorm;
     const storage: mtl.MTLResourceOptions = .{ .storage_mode = .shared };
@@ -59,12 +60,15 @@ fn renderShader(
 
     const library = try shaders.initLibrary(device.device);
     defer library.release();
-    const sources = try shadertoy.loadFromFiles(alloc, .{}, .embedded, .msl);
+    const sources: []const [:0]const u8 = if (runtime == null)
+        try shadertoy.loadFromFiles(alloc, .{}, .embedded, .msl)
+    else
+        &.{};
     defer {
         for (sources) |msl| alloc.free(msl);
         alloc.free(sources);
     }
-    const pipeline = try shaders.initPostPipeline(device.device, library, sources[0], format);
+    const pipeline = try shaders.initPostPipeline(device.device, library, runtime orelse sources[0], format);
     defer pipeline.deinit();
 
     const queue = device.device.msgSend(objc.Object, objc.sel("newCommandQueue"), .{});
@@ -99,6 +103,38 @@ fn renderShader(
     return pixels;
 }
 
+pub fn compareMetal(runtime: [:0]const u8) !void {
+    const pool = objc.AutoreleasePool.init();
+    defer pool.deinit();
+    var debug: std.heap.DebugAllocator(.{}) = .{};
+    defer if (debug.deinit() == .leak) @panic("Metal comparison leaked memory");
+    const alloc = debug.allocator();
+    const device = try Device.init(alloc, .{});
+    defer device.deinit(alloc);
+    for (crt.test_sizes) |size| {
+        const width, const height = size;
+        const scene = try crt.testScene(alloc, width, height);
+        defer alloc.free(scene);
+        for ([_]bool{ false, true }) |linear| for ([_]f32{ 0, 1.3, 2.9 }) |time| {
+            const params: crt.Params = .{
+                .linear = linear,
+                .background = crt.test_background,
+                .selection = crt.test_selection,
+            };
+            const baked = try renderShader(alloc, device, scene, width, height, params, time, null);
+            defer alloc.free(baked);
+            const translated = try renderShader(alloc, device, scene, width, height, params, time, runtime);
+            defer alloc.free(translated);
+            for (std.mem.sliceAsBytes(baked), std.mem.sliceAsBytes(translated)) |a, b| {
+                if (@max(a, b) - @min(a, b) > 1) {
+                    std.debug.print("size={any} linear={} time={d} baked={d} runtime={d}\n", .{ size, linear, time, a, b });
+                    return error.MetalShaderMismatch;
+                }
+            }
+        };
+    }
+}
+
 test "software CRT matches the shader" {
     const alloc = testing.allocator;
     const device = Device.init(alloc, .{}) catch |err| switch (err) {
@@ -118,7 +154,7 @@ test "software CRT matches the shader" {
                 .background = crt.test_background,
                 .selection = crt.test_selection,
             };
-            const expected = try renderShader(alloc, device, scene, width, height, params, time_s);
+            const expected = try renderShader(alloc, device, scene, width, height, params, time_s, null);
             defer alloc.free(expected);
             var effect: crt.Crt = .init(alloc);
             defer effect.deinit();

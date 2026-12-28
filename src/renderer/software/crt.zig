@@ -703,7 +703,7 @@ pub const test_selection: [3]u8 = .{ 38, 58, 74 };
 /// Blank background, text-like noise on it, filled highlights with and without
 /// text, a selection and a translucent area.
 pub fn testScene(alloc: Allocator, width: u32, height: u32) Allocator.Error![]Pixel {
-    comptime std.debug.assert(builtin.is_test);
+    comptime std.debug.assert(builtin.is_test or @import("root") == @import("../../appkit_test.zig"));
     const pixels = try alloc.alloc(Pixel, @as(usize, width) * height);
     var prng: std.Random.DefaultPrng = .init(0x435254);
     const random = prng.random();
