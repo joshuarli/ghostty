@@ -22,7 +22,6 @@ const Allocator = std.mem.Allocator;
 const ArenaAllocator = std.heap.ArenaAllocator;
 const global = @import("global.zig");
 const build_config = @import("build_config.zig");
-const oni = @import("oniguruma");
 const simd = @import("simd/main.zig");
 const unicode = @import("unicode/main.zig");
 const rendererpkg = @import("renderer.zig");
@@ -322,7 +321,7 @@ const DerivedConfig = struct {
     title: ?[:0]const u8,
     title_report: bool,
     vt_window_resize_allowed: bool,
-    links: []DerivedConfig.Link,
+    link_url: bool,
     link_osc8: bool,
     link_previews: configpkg.LinkPreviews,
     scroll_to_bottom: configpkg.Config.ScrollToBottom,
@@ -331,37 +330,10 @@ const DerivedConfig = struct {
     notify_on_command_finish_after: Duration,
     key_remaps: input.KeyRemapSet,
 
-    const Link = struct {
-        regex: oni.Regex,
-        action: input.Link.Action,
-        highlight: input.Link.Highlight,
-    };
-
     pub fn init(alloc_gpa: Allocator, config: *const configpkg.Config) !DerivedConfig {
         var arena = ArenaAllocator.init(alloc_gpa);
         errdefer arena.deinit();
         const alloc = arena.allocator();
-
-        // Build all of our links
-        const links = links: {
-            var links: std.ArrayList(DerivedConfig.Link) = .empty;
-            defer links.deinit(alloc);
-            for (config.link.links.items) |link| {
-                var regex = try link.oniRegex();
-                errdefer regex.deinit();
-                try links.append(alloc, .{
-                    .regex = regex,
-                    .action = link.action,
-                    .highlight = link.highlight,
-                });
-            }
-
-            break :links try links.toOwnedSlice(alloc);
-        };
-        errdefer {
-            for (links) |*link| link.regex.deinit();
-            alloc.free(links);
-        }
 
         return .{
             .original_font_size = config.@"font-size",
@@ -403,7 +375,7 @@ const DerivedConfig = struct {
             .title = config.title,
             .title_report = config.@"title-report",
             .vt_window_resize_allowed = config.@"vt-window-resize-allowed",
-            .links = links,
+            .link_url = config.@"link-url",
             .link_osc8 = config.@"link-osc8",
             .link_previews = config.@"link-previews",
             .scroll_to_bottom = config.@"scroll-to-bottom",
@@ -419,7 +391,6 @@ const DerivedConfig = struct {
     }
 
     pub fn deinit(self: *DerivedConfig) void {
-        for (self.links) |*link| link.regex.deinit();
         self.arena.deinit();
     }
 
@@ -1508,7 +1479,7 @@ fn mouseRefreshLinks(
                 };
             },
 
-            ._open_osc8 => {
+            .open_osc8 => {
                 // Show the URL in the status bar
                 const pin = link.selection.start();
                 const uri = self.osc8URI(pin) orelse {
@@ -3908,7 +3879,7 @@ pub fn mouseButtonCallback(
                         press_selection = result.selection;
                     }
                 } else |_| {
-                    // Ignore any errors, likely regex errors.
+                    // Without a link we keep the word selection.
                 }
             },
 
@@ -4191,7 +4162,15 @@ fn promptClickRelativeRow(
 }
 
 const Link = struct {
-    action: input.Link.Action,
+    const Action = enum {
+        /// Open the text of the selection.
+        open,
+
+        /// Open the OSC8 hyperlink under the selection.
+        open_osc8,
+    };
+
+    action: Action,
     selection: terminal.Selection,
 };
 
@@ -4224,17 +4203,16 @@ fn linkAtPos(
         const cell = rac.cell;
         if (!cell.hyperlink) break :hyperlink;
         const sel = terminal.Selection.init(mouse_pin, mouse_pin, false);
-        return .{ .action = ._open_osc8, .selection = sel };
+        return .{ .action = .open_osc8, .selection = sel };
     }
 
-    // Fall back to configured links
+    // Fall back to URLs in the text
     return try self.linkAtPin(mouse_pin, mouse_mods);
 }
 
-/// Detects if a link is present at the given pin.
+/// Detects if a URL is present at the given pin.
 ///
-/// If mouse mods is null then mouse mod requirements are ignored (all
-/// configured links are checked).
+/// If mouse mods is null then mouse mod requirements are ignored.
 ///
 /// Requires the renderer state mutex is held.
 fn linkAtPin(
@@ -4242,7 +4220,8 @@ fn linkAtPin(
     mouse_pin: terminal.Pin,
     mouse_mods: ?input.Mods,
 ) !?Link {
-    if (self.config.links.len == 0) return null;
+    if (!self.config.link_url) return null;
+    if (mouse_mods) |mods| if (!mods.equal(input.ctrlOrSuper(.{}))) return null;
 
     const screen: *terminal.Screen = self.renderer_state.terminal.screens.active;
     const line = screen.selectLine(.{
@@ -4259,24 +4238,10 @@ fn linkAtPin(
     });
     defer strmap.deinit(self.alloc);
 
-    for (self.config.links) |link| {
-        // Skip highlight/mods check when mouse_mods is null (double-click mode)
-        if (mouse_mods) |mods| switch (link.highlight) {
-            .always, .hover => {},
-            .always_mods, .hover_mods => |v| if (!v.equal(mods)) continue,
-        };
-
-        var it = strmap.searchIterator(link.regex);
-        while (true) {
-            var match = (try it.next()) orelse break;
-            defer match.deinit();
-            const sel = match.selection();
-            if (!sel.contains(screen, mouse_pin)) continue;
-            return .{
-                .action = link.action,
-                .selection = sel,
-            };
-        }
+    var it: configpkg.url.Iterator = .{ .text = strmap.string };
+    while (it.next()) |match| {
+        const sel = strmap.selection(match.start, match.end);
+        if (sel.contains(screen, mouse_pin)) return .{ .action = .open, .selection = sel };
     }
 
     return null;
@@ -4322,7 +4287,7 @@ fn processLinks(self: *Surface, pos: apprt.CursorPos) !bool {
             try self.openUrl(.{ .kind = .unknown, .url = url_to_open });
         },
 
-        ._open_osc8 => {
+        .open_osc8 => {
             const uri = self.osc8URI(link.selection.start()) orelse {
                 log.warn("failed to get URI for OSC8 hyperlink", .{});
                 return false;
@@ -4822,7 +4787,6 @@ pub fn performBindingAction(self: *Surface, action: input.Binding.Action) !bool 
             if (try self.linkAtPos(pos)) |link_info| {
                 const url_text = switch (link_info.action) {
                     .open => url_text: {
-                        // For regex links, get the text from selection
                         break :url_text (self.io.terminal.screens.active.selectionString(self.alloc, .{
                             .sel = link_info.selection,
                             .trim = self.config.clipboard_trim_trailing_spaces,
@@ -4832,7 +4796,7 @@ pub fn performBindingAction(self: *Surface, action: input.Binding.Action) !bool 
                         };
                     },
 
-                    ._open_osc8 => url_text: {
+                    .open_osc8 => url_text: {
                         // For OSC8 links, get the URI directly from hyperlink data
                         const uri = self.osc8URI(link_info.selection.start()) orelse {
                             log.warn("failed to get URI for OSC8 hyperlink", .{});

@@ -262,26 +262,6 @@ pub fn add(
         }
     }
 
-    // Oniguruma
-    if (b.lazyDependency("oniguruma", .{
-        .target = target,
-        .optimize = optimize,
-    })) |oniguruma_dep| {
-        step.root_module.addImport(
-            "oniguruma",
-            oniguruma_dep.module("oniguruma"),
-        );
-        if (b.systemIntegrationOption("oniguruma", .{})) {
-            step.root_module.linkSystemLibrary("oniguruma", dynamic_link_opts);
-        } else {
-            step.root_module.linkLibrary(oniguruma_dep.artifact("oniguruma"));
-            try static_libs.append(
-                b.allocator,
-                oniguruma_dep.artifact("oniguruma").getEmittedBin(),
-            );
-        }
-    }
-
     // Shader compilers are only needed by GPU renderers and their tests.
     const shader_compilers = step.kind == .@"test" or self.config.renderer != .software;
 

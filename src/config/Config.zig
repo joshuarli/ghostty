@@ -28,7 +28,6 @@ const Conditional = conditional.Conditional;
 const file_load = @import("file_load.zig");
 const formatterpkg = @import("formatter.zig");
 const themepkg = @import("theme.zig");
-const url = @import("url.zig");
 pub const Key = @import("key.zig").Key;
 const MetricModifier = fontpkg.Metrics.Modifier;
 const help_strings = @import("help_strings");
@@ -1276,26 +1275,9 @@ input: RepeatableReadableIO = .{},
 ///     a scrollbar.
 scrollbar: Scrollbar = .never,
 
-/// Match a regular expression against the terminal text and associate clicking
-/// it with an action. This can be used to match URLs, file paths, etc. Actions
-/// can be opening using the system opener (e.g. `open` or `xdg-open`) or
-/// executing any arbitrary binding action.
-///
-/// Links that are configured earlier take precedence over links that are
-/// configured later.
-///
-/// A default link that matches a URL and opens it in the system opener always
-/// exists. This can be disabled using `link-url`.
-///
-/// TODO: This can't currently be set!
-link: RepeatableLink = .{},
-
 /// Enable URL matching. URLs are matched on hover with control (Linux) or
 /// command (macOS) pressed and open using the default system application for
 /// the linked URL.
-///
-/// The URL matcher is always lowest priority of any configured links (see
-/// `link`). If you want to customize URL matching, use `link` and disable this.
 @"link-url": bool = true,
 
 /// Enable hyperlinks created with the OSC 8 escape sequence. When disabled,
@@ -3987,13 +3969,6 @@ pub fn default(alloc_gpa: Allocator) Allocator.Error!Config {
     // Add our default command palette entries
     try result.@"command-palette-entry".init(alloc);
 
-    // Add our default link for URL detection
-    try result.link.links.append(alloc, .{
-        .regex = url.regex,
-        .action = .{ .open = {} },
-        .highlight = .{ .hover_mods = inputpkg.ctrlOrSuper(.{}) },
-    });
-
     return result;
 }
 
@@ -4801,10 +4776,6 @@ pub fn finalize(self: *Config) !void {
     // Minimum window size
     if (self.@"window-width" > 0) self.@"window-width" = @max(10, self.@"window-width");
     if (self.@"window-height" > 0) self.@"window-height" = @max(4, self.@"window-height");
-
-    // If URLs are disabled, cut off the first link. The first link is
-    // always the URL matcher.
-    if (!self.@"link-url") self.link.links.items = self.link.links.items[1..];
 
     // We warn when the quit-after-last-window-closed-delay is set to a very
     // short value because it can cause Ghostty to quit before the first
@@ -8151,57 +8122,6 @@ pub const FontSyntheticStyle = packed struct {
 /// See "font-shaping-break" for documentation
 pub const FontShapingBreak = packed struct {
     cursor: bool = true,
-};
-
-/// See "link" for documentation.
-pub const RepeatableLink = struct {
-    const Self = @This();
-
-    links: std.ArrayList(inputpkg.Link) = .empty,
-
-    pub fn parseCLI(self: *Self, alloc: Allocator, input_: ?[]const u8) !void {
-        _ = self;
-        _ = alloc;
-        _ = input_;
-        return error.NotImplemented;
-    }
-
-    /// Deep copy of the struct. Required by Config.
-    pub fn clone(
-        self: *const Self,
-        alloc: Allocator,
-    ) Allocator.Error!Self {
-        // Note: we don't do any errdefers below since the allocation
-        // is expected to be arena allocated.
-
-        var list = try std.ArrayList(inputpkg.Link).initCapacity(
-            alloc,
-            self.links.items.len,
-        );
-        for (self.links.items) |item| {
-            const copy = try item.clone(alloc);
-            list.appendAssumeCapacity(copy);
-        }
-
-        return .{ .links = list };
-    }
-
-    /// Compare if two of our value are requal. Required by Config.
-    pub fn equal(self: Self, other: Self) bool {
-        const itemsA = self.links.items;
-        const itemsB = other.links.items;
-        if (itemsA.len != itemsB.len) return false;
-        for (itemsA, itemsB) |*a, *b| {
-            if (!a.equal(b)) return false;
-        } else return true;
-    }
-
-    /// Used by Formatter
-    pub fn formatEntry(self: Self, formatter: formatterpkg.EntryFormatter) !void {
-        // This currently can't be set so we don't format anything.
-        _ = self;
-        _ = formatter;
-    }
 };
 
 /// Options for copy on select behavior.

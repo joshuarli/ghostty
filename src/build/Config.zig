@@ -453,7 +453,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
         for ([_][]const u8{
             "freetype",
             "harfbuzz",
-            "oniguruma",
         }) |dep| {
             _ = b.systemIntegrationOption(dep, .{
                 // On macOS we don't want to use system libraries
@@ -616,7 +615,7 @@ pub fn terminalOptions(
     return .{
         .artifact = artifact,
         .simd = self.simd,
-        .oniguruma = true,
+        .tmux_control_mode = true,
         .c_abi = false,
         .features = .{},
         .version = self.version,

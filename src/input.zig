@@ -20,7 +20,6 @@ pub const ctrlOrSuper = key.ctrlOrSuper;
 pub const Action = key.Action;
 pub const Binding = @import("input/Binding.zig");
 pub const Command = command.Command;
-pub const Link = @import("input/Link.zig");
 pub const Key = key.Key;
 pub const KeyboardLayout = keyboard.Layout;
 pub const KeyEvent = key.KeyEvent;

@@ -7,7 +7,6 @@ const internal_os = @import("os/main.zig");
 const shader_compilers = build_config.renderer != .software;
 const glslang = if (shader_compilers) @import("glslang") else struct {};
 const harfbuzz = @import("harfbuzz");
-const oni = @import("oniguruma");
 const renderer = @import("renderer.zig");
 const apprt = @import("apprt.zig");
 const assert = @import("quirks.zig").inlineAssert;
@@ -175,9 +174,6 @@ pub fn init(opts: InitOpts) !void {
 
     // Initialize glslang for shader compilation.
     if (comptime shader_compilers) try glslang.init();
-
-    // Initialize oniguruma for regex
-    try oni.init(&.{oni.Encoding.utf8});
 
     // Find our resources directory once for the app so every launch
     // hereafter can use this cached value.

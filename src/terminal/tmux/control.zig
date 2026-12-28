@@ -6,7 +6,6 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const assert = @import("../../quirks.zig").inlineAssert;
-const oni = @import("oniguruma");
 
 const log = std.log.scoped(.terminal_tmux);
 
@@ -89,15 +88,7 @@ pub const Parser = struct {
             // complete notification we need to parse.
             .notification => if (byte == '\n') {
                 // We have a complete notification, parse it.
-                return self.parseNotification() catch {
-                    // If parsing failed, then we do not mark the state
-                    // as broken because we may be able to continue parsing
-                    // other types of notifications.
-                    //
-                    // In the future we may want to emit a notification
-                    // here about unknown or unsupported notifications.
-                    return null;
-                };
+                return self.parseNotification();
             },
 
             // If we're in a block then we accumulate until we see a newline
@@ -148,8 +139,6 @@ pub const Parser = struct {
         return null;
     }
 
-    const ParseError = error{RegexError};
-
     const BlockTerminator = enum { end, err };
 
     /// Block payload is raw data, so a line only terminates a block if it
@@ -185,7 +174,7 @@ pub const Parser = struct {
         return terminator;
     }
 
-    fn parseNotification(self: *Parser) ParseError!?Notification {
+    fn parseNotification(self: *Parser) ?Notification {
         assert(self.state == .notification);
 
         const line = line: {
@@ -240,36 +229,13 @@ pub const Parser = struct {
             self.state = .idle;
             return .{ .output = .{ .pane_id = id, .data = data } };
         } else if (std.mem.eql(u8, cmd, "%session-changed")) cmd: {
-            var re = oni.Regex.init(
-                "^%session-changed \\$([0-9]+) (.+)$",
-                .{ .capture_group = true },
-                oni.Encoding.utf8,
-                oni.Syntax.default,
-                null,
-            ) catch |err| {
-                log.warn("regex init failed error={}", .{err});
-                return error.RegexError;
-            };
-            defer re.deinit();
-
-            var region = re.search(line, .{}) catch |err| {
-                log.warn("failed to match notification cmd={s} line=\"{s}\" err={}", .{ cmd, line, err });
+            const session = parseIdAndRest(line, "%session-changed $") orelse {
+                log.warn("failed to match notification cmd={s} line=\"{s}\"", .{ cmd, line });
                 break :cmd;
             };
-            defer region.deinit();
-            const starts = region.starts();
-            const ends = region.ends();
-
-            const id = std.fmt.parseInt(
-                usize,
-                line[@intCast(starts[1])..@intCast(ends[1])],
-                10,
-            ) catch unreachable;
-            const name = line[@intCast(starts[2])..@intCast(ends[2])];
-
             // Important: do not clear buffer here since name points to it
             self.state = .idle;
-            return .{ .session_changed = .{ .id = id, .name = name } };
+            return .{ .session_changed = .{ .id = session.id, .name = session.rest } };
         } else if (std.mem.eql(u8, cmd, "%sessions-changed")) cmd: {
             if (!std.mem.eql(u8, line, "%sessions-changed")) {
                 log.warn("failed to match notification cmd={s} line=\"{s}\"", .{ cmd, line });
@@ -280,69 +246,23 @@ pub const Parser = struct {
             self.state = .idle;
             return .{ .sessions_changed = {} };
         } else if (std.mem.eql(u8, cmd, "%layout-change")) cmd: {
-            var re = oni.Regex.init(
-                "^%layout-change @([0-9]+) (.+) (.+) (.*)$",
-                .{ .capture_group = true },
-                oni.Encoding.utf8,
-                oni.Syntax.default,
-                null,
-            ) catch |err| {
-                log.warn("regex init failed error={}", .{err});
-                return error.RegexError;
-            };
-            defer re.deinit();
-
-            var region = re.search(line, .{}) catch |err| {
-                log.warn("failed to match notification cmd={s} line=\"{s}\" err={}", .{ cmd, line, err });
+            const fields = LayoutFields.parse(line) orelse {
+                log.warn("failed to match notification cmd={s} line=\"{s}\"", .{ cmd, line });
                 break :cmd;
             };
-            defer region.deinit();
-            const starts = region.starts();
-            const ends = region.ends();
-
-            const id = std.fmt.parseInt(
-                usize,
-                line[@intCast(starts[1])..@intCast(ends[1])],
-                10,
-            ) catch unreachable;
-            const layout = line[@intCast(starts[2])..@intCast(ends[2])];
-            const visible_layout = line[@intCast(starts[3])..@intCast(ends[3])];
-            const raw_flags = line[@intCast(starts[4])..@intCast(ends[4])];
-
             // Important: do not clear buffer here since layout strings point to it
             self.state = .idle;
             return .{ .layout_change = .{
-                .window_id = id,
-                .layout = layout,
-                .visible_layout = visible_layout,
-                .raw_flags = raw_flags,
+                .window_id = fields.window_id,
+                .layout = fields.layout,
+                .visible_layout = fields.visible_layout,
+                .raw_flags = fields.raw_flags,
             } };
         } else if (std.mem.eql(u8, cmd, "%window-add")) cmd: {
-            var re = oni.Regex.init(
-                "^%window-add @([0-9]+)$",
-                .{ .capture_group = true },
-                oni.Encoding.utf8,
-                oni.Syntax.default,
-                null,
-            ) catch |err| {
-                log.warn("regex init failed error={}", .{err});
-                return error.RegexError;
-            };
-            defer re.deinit();
-
-            var region = re.search(line, .{}) catch |err| {
-                log.warn("failed to match notification cmd={s} line=\"{s}\" err={}", .{ cmd, line, err });
+            const id = parseDecimalId(std.mem.cutPrefix(u8, line, "%window-add @") orelse "") orelse {
+                log.warn("failed to match notification cmd={s} line=\"{s}\"", .{ cmd, line });
                 break :cmd;
             };
-            defer region.deinit();
-            const starts = region.starts();
-            const ends = region.ends();
-
-            const id = std.fmt.parseInt(
-                usize,
-                line[@intCast(starts[1])..@intCast(ends[1])],
-                10,
-            ) catch unreachable;
 
             self.buffer.clearRetainingCapacity();
             self.state = .idle;
@@ -371,71 +291,26 @@ pub const Parser = struct {
             self.state = .idle;
             return .{ .window_close = .{ .id = id } };
         } else if (std.mem.eql(u8, cmd, "%window-renamed")) cmd: {
-            var re = oni.Regex.init(
-                "^%window-renamed @([0-9]+) (.+)$",
-                .{ .capture_group = true },
-                oni.Encoding.utf8,
-                oni.Syntax.default,
-                null,
-            ) catch |err| {
-                log.warn("regex init failed error={}", .{err});
-                return error.RegexError;
-            };
-            defer re.deinit();
-
-            var region = re.search(line, .{}) catch |err| {
-                log.warn("failed to match notification cmd={s} line=\"{s}\" err={}", .{ cmd, line, err });
+            const window = parseIdAndRest(line, "%window-renamed @") orelse {
+                log.warn("failed to match notification cmd={s} line=\"{s}\"", .{ cmd, line });
                 break :cmd;
             };
-            defer region.deinit();
-            const starts = region.starts();
-            const ends = region.ends();
-
-            const id = std.fmt.parseInt(
-                usize,
-                line[@intCast(starts[1])..@intCast(ends[1])],
-                10,
-            ) catch unreachable;
-            const name = line[@intCast(starts[2])..@intCast(ends[2])];
-
             // Important: do not clear buffer here since name points to it
             self.state = .idle;
-            return .{ .window_renamed = .{ .id = id, .name = name } };
+            return .{ .window_renamed = .{ .id = window.id, .name = window.rest } };
         } else if (std.mem.eql(u8, cmd, "%window-pane-changed")) cmd: {
-            var re = oni.Regex.init(
-                "^%window-pane-changed @([0-9]+) %([0-9]+)$",
-                .{ .capture_group = true },
-                oni.Encoding.utf8,
-                oni.Syntax.default,
-                null,
-            ) catch |err| {
-                log.warn("regex init failed error={}", .{err});
-                return error.RegexError;
-            };
-            defer re.deinit();
-
-            var region = re.search(line, .{}) catch |err| {
-                log.warn("failed to match notification cmd={s} line=\"{s}\" err={}", .{ cmd, line, err });
+            const window = parseIdAndRest(line, "%window-pane-changed @") orelse {
+                log.warn("failed to match notification cmd={s} line=\"{s}\"", .{ cmd, line });
                 break :cmd;
             };
-            defer region.deinit();
-            const starts = region.starts();
-            const ends = region.ends();
-
-            const window_id = std.fmt.parseInt(
-                usize,
-                line[@intCast(starts[1])..@intCast(ends[1])],
-                10,
-            ) catch unreachable;
-            const pane_id = std.fmt.parseInt(
-                usize,
-                line[@intCast(starts[2])..@intCast(ends[2])],
-                10,
-            ) catch unreachable;
+            const pane_id = parseDecimalId(std.mem.cutPrefix(u8, window.rest, "%") orelse "") orelse {
+                log.warn("failed to match notification cmd={s} line=\"{s}\"", .{ cmd, line });
+                break :cmd;
+            };
 
             self.buffer.clearRetainingCapacity();
             self.state = .idle;
-            return .{ .window_pane_changed = .{ .window_id = window_id, .pane_id = pane_id } };
+            return .{ .window_pane_changed = .{ .window_id = window.id, .pane_id = pane_id } };
         } else if (std.mem.eql(u8, cmd, "%session-window-changed")) cmd: {
             // Emitted when the session's current window changes (select-window).
             // Distinct from %window-pane-changed (active pane within a window).
@@ -464,27 +339,11 @@ pub const Parser = struct {
                 .window_id = window_id,
             } };
         } else if (std.mem.eql(u8, cmd, "%client-detached")) cmd: {
-            var re = oni.Regex.init(
-                "^%client-detached (.+)$",
-                .{ .capture_group = true },
-                oni.Encoding.utf8,
-                oni.Syntax.default,
-                null,
-            ) catch |err| {
-                log.warn("regex init failed error={}", .{err});
-                return error.RegexError;
-            };
-            defer re.deinit();
-
-            var region = re.search(line, .{}) catch |err| {
-                log.warn("failed to match notification cmd={s} line=\"{s}\" err={}", .{ cmd, line, err });
+            const client = std.mem.cutPrefix(u8, line, "%client-detached ") orelse "";
+            if (client.len == 0) {
+                log.warn("failed to match notification cmd={s} line=\"{s}\"", .{ cmd, line });
                 break :cmd;
-            };
-            defer region.deinit();
-            const starts = region.starts();
-            const ends = region.ends();
-
-            const client = line[@intCast(starts[1])..@intCast(ends[1])];
+            }
 
             // Important: do not clear buffer here since client points to it
             self.state = .idle;
@@ -497,37 +356,17 @@ pub const Parser = struct {
             self.state = .idle;
             return .{ .exit = {} };
         } else if (std.mem.eql(u8, cmd, "%client-session-changed")) cmd: {
-            var re = oni.Regex.init(
-                "^%client-session-changed (.+) \\$([0-9]+) (.+)$",
-                .{ .capture_group = true },
-                oni.Encoding.utf8,
-                oni.Syntax.default,
-                null,
-            ) catch |err| {
-                log.warn("regex init failed error={}", .{err});
-                return error.RegexError;
-            };
-            defer re.deinit();
-
-            var region = re.search(line, .{}) catch |err| {
-                log.warn("failed to match notification cmd={s} line=\"{s}\" err={}", .{ cmd, line, err });
+            const fields = ClientSessionFields.parse(line) orelse {
+                log.warn("failed to match notification cmd={s} line=\"{s}\"", .{ cmd, line });
                 break :cmd;
             };
-            defer region.deinit();
-            const starts = region.starts();
-            const ends = region.ends();
-
-            const client = line[@intCast(starts[1])..@intCast(ends[1])];
-            const session_id = std.fmt.parseInt(
-                usize,
-                line[@intCast(starts[2])..@intCast(ends[2])],
-                10,
-            ) catch unreachable;
-            const name = line[@intCast(starts[3])..@intCast(ends[3])];
-
             // Important: do not clear buffer here since client/name point to it
             self.state = .idle;
-            return .{ .client_session_changed = .{ .client = client, .session_id = session_id, .name = name } };
+            return .{ .client_session_changed = .{
+                .client = fields.client,
+                .session_id = fields.session_id,
+                .name = fields.name,
+            } };
         } else {
             // Unknown notification, log it and return to idle state.
             log.warn("unknown tmux control mode notification={s}", .{cmd});
@@ -554,6 +393,61 @@ fn parseDecimalId(text: []const u8) ?usize {
     for (text) |byte| if (!std.ascii.isDigit(byte)) return null;
     return std.fmt.parseInt(usize, text, 10) catch null;
 }
+
+/// Splits `<prefix><id> <rest>`, where the rest is not empty.
+fn parseIdAndRest(line: []const u8, prefix: []const u8) ?struct { id: usize, rest: []const u8 } {
+    const id, const rest = std.mem.cutScalar(u8, std.mem.cutPrefix(u8, line, prefix) orelse return null, ' ') orelse return null;
+    if (rest.len == 0) return null;
+    return .{ .id = parseDecimalId(id) orelse return null, .rest = rest };
+}
+
+/// `%layout-change @<window> <layout> <visible layout> <flags>`, where only the
+/// flags may be empty. A layout has no spaces in it, so should there be more of
+/// them than expected, the first layout takes them.
+const LayoutFields = struct {
+    window_id: usize,
+    layout: []const u8,
+    visible_layout: []const u8,
+    raw_flags: []const u8,
+
+    fn parse(line: []const u8) ?LayoutFields {
+        const window = parseIdAndRest(line, "%layout-change @") orelse return null;
+        const flags = std.mem.findScalarLast(u8, window.rest, ' ') orelse return null;
+        if (flags == 0) return null;
+        const visible = std.mem.findScalarLast(u8, window.rest[0 .. flags - 1], ' ') orelse return null;
+        if (visible == 0) return null;
+        return .{
+            .window_id = window.id,
+            .layout = window.rest[0..visible],
+            .visible_layout = window.rest[visible + 1 .. flags],
+            .raw_flags = window.rest[flags + 1 ..],
+        };
+    }
+};
+
+/// `%client-session-changed <client> $<session> <name>`. The client is named by
+/// its terminal and the session by the user, but either may have spaces in it,
+/// so the last thing that looks like a session id is taken for one.
+const ClientSessionFields = struct {
+    client: []const u8,
+    session_id: usize,
+    name: []const u8,
+
+    fn parse(line: []const u8) ?ClientSessionFields {
+        const rest = std.mem.cutPrefix(u8, line, "%client-session-changed ") orelse return null;
+        var end = rest.len;
+        while (std.mem.findLast(u8, rest[0..end], " $")) |split| : (end = split) {
+            if (split == 0) return null;
+            const session = parseIdAndRest(rest[split..], " $") orelse continue;
+            return .{
+                .client = rest[0..split],
+                .session_id = session.id,
+                .name = session.rest,
+            };
+        }
+        return null;
+    }
+};
 
 /// Possible notification types from tmux control mode. These are documented
 /// in tmux(1). A lot of the simple documentation was copied from that man
@@ -1111,4 +1005,45 @@ test "tmux client-session-changed" {
     try testing.expectEqualStrings("/dev/pts/1", n.client_session_changed.client);
     try testing.expectEqual(2, n.client_session_changed.session_id);
     try testing.expectEqualStrings("mysession", n.client_session_changed.name);
+}
+
+test "tmux notifications reject an oversized id" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    const id = "99999999999999999999999999";
+    for ([_][]const u8{
+        "%session-changed $" ++ id ++ " foo\n",
+        "%layout-change @" ++ id ++ " a b *\n",
+        "%window-add @" ++ id ++ "\n",
+        "%window-renamed @" ++ id ++ " foo\n",
+        "%window-pane-changed @" ++ id ++ " %1\n",
+        "%window-pane-changed @1 %" ++ id ++ "\n",
+        "%client-session-changed /dev/pts/1 $" ++ id ++ " foo\n",
+    }) |line| {
+        var c: Parser = .{ .buffer = .init(alloc) };
+        defer c.deinit();
+        for (line) |byte| try testing.expect(try c.put(byte) == null);
+        try testing.expectEqual(.idle, c.state);
+    }
+}
+
+test "tmux layout-change fields" {
+    const testing = std.testing;
+    const empty_flags = LayoutFields.parse("%layout-change @2 a b ").?;
+    try testing.expectEqualStrings("a", empty_flags.layout);
+    try testing.expectEqualStrings("b", empty_flags.visible_layout);
+    try testing.expectEqualStrings("", empty_flags.raw_flags);
+    try testing.expectEqual(null, LayoutFields.parse("%layout-change @2 a b"));
+    try testing.expectEqual(null, LayoutFields.parse("%layout-change @2  b *"));
+}
+
+test "tmux client-session-changed fields" {
+    const testing = std.testing;
+    const fields = ClientSessionFields.parse("%client-session-changed a $1 b $2 c $x d").?;
+    try testing.expectEqualStrings("a $1 b", fields.client);
+    try testing.expectEqual(2, fields.session_id);
+    try testing.expectEqualStrings("c $x d", fields.name);
+    try testing.expectEqual(null, ClientSessionFields.parse("%client-session-changed a $1 "));
+    try testing.expectEqual(null, ClientSessionFields.parse("%client-session-changed  $1 b"));
 }

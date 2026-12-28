@@ -9,7 +9,7 @@ pub fn init(
     deps: *const SharedDeps,
 ) !*std.Build.Module {
     var vt_options = cfg.terminalOptions(.lib, cfg.optimize);
-    vt_options.oniguruma = false;
+    vt_options.tmux_control_mode = false;
 
     // General build options
     const general_options = b.addOptions();

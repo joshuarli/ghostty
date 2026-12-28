@@ -7,6 +7,7 @@ const Allocator = std.mem.Allocator;
 pub const fields = &config.mergeFields(config.fields, &.{
     .{ .name = "width", .type = u2 },
     .{ .name = "is_symbol", .type = bool },
+    .{ .name = "is_word", .type = bool },
 });
 pub const build_components = &config.mergeComponents(config.build_components, &.{
     .{
@@ -24,6 +25,11 @@ pub const build_components = &config.mergeComponents(config.build_components, &.
         .inputs = &.{ "block", "general_category" },
         .fields = &.{"is_symbol"},
     },
+    .{
+        .Impl = IsWordComponent,
+        .inputs = &.{ "is_alphabetic", "general_category" },
+        .fields = &.{"is_word"},
+    },
 });
 
 pub const get_components: []const config.Component = &.{};
@@ -34,6 +40,7 @@ pub const tables = [_]config.Table{
         .fields = &.{
             "is_emoji_presentation",
             "case_folding_full",
+            "is_word",
         },
     },
     .{
@@ -153,6 +160,44 @@ const IsSymbolComponent = struct {
                 block[i] == .enclosed_alphanumeric_supplement or
                 block[i] == .miscellaneous_symbols_and_pictographs or
                 block[i] == .transport_and_map_symbols;
+        }
+    }
+};
+
+/// What a regular expression calls a word character (`\w`).
+const IsWordComponent = struct {
+    pub fn build(
+        comptime InputRow: type,
+        comptime Row: type,
+        allocator: std.mem.Allocator,
+        io: std.Io,
+        inputs: config.MultiSlice(InputRow),
+        rows: *config.MultiSlice(Row),
+        backing: anytype,
+        tracking: anytype,
+    ) !void {
+        _ = allocator;
+        _ = io;
+        _ = backing;
+        _ = tracking;
+
+        rows.len = config.num_code_points;
+        const items = rows.items(.is_word);
+        const is_alphabetic = inputs.items(.is_alphabetic);
+        const general_category = inputs.items(.general_category);
+
+        for (0..config.num_code_points) |i| {
+            items[i] = is_alphabetic[i] or switch (general_category[i]) {
+                .mark_nonspacing,
+                .mark_spacing_combining,
+                .mark_enclosing,
+                .number_decimal_digit,
+                .number_letter,
+                .number_other,
+                .punctuation_connector,
+                => true,
+                else => false,
+            };
         }
     }
 };

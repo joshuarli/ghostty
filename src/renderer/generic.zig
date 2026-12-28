@@ -606,7 +606,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             bg_image_position: configpkg.BackgroundImagePosition,
             bg_image_fit: configpkg.BackgroundImageFit,
             bg_image_repeat: bool,
-            links: link.Set,
+            link_url: bool,
             vsync: bool,
             colorspace: configpkg.Config.WindowColorspace,
             blending: configpkg.Config.AlphaBlending,
@@ -637,12 +637,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 // Copy our font features
                 const font_features = try config.@"font-feature".clone(alloc);
 
-                // Our link configs
-                const links = try link.Set.fromConfig(
-                    alloc,
-                    config.link.links.items,
-                );
-
                 return .{
                     .background_opacity = @max(0, @min(1, config.@"background-opacity")),
                     .background_opacity_cells = config.@"background-opacity-cells",
@@ -672,7 +666,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     .bg_image_position = config.@"background-image-position",
                     .bg_image_fit = config.@"background-image-fit",
                     .bg_image_repeat = config.@"background-image-repeat",
-                    .links = links,
+                    .link_url = config.@"link-url",
                     .vsync = config.@"window-vsync",
                     .colorspace = config.@"window-colorspace",
                     .blending = config.@"alpha-blending",
@@ -689,8 +683,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             }
 
             pub fn deinit(self: *DerivedConfig) void {
-                const alloc = self.arena.allocator();
-                self.links.deinit(alloc);
                 self.arena.deinit();
             }
         };
@@ -1648,16 +1640,16 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             // render state (e.g. rebuildCells).
             self.terminal_state.endUpdate();
 
-            // Outside the critical area we can update our links to contain
-            // our regex results.
-            self.config.links.renderCellMap(
+            // Outside the critical area we can add the URL under the mouse
+            // to our links.
+            if (self.config.link_url) link.renderCellMap(
                 arena_alloc,
                 &critical.links,
                 &self.terminal_state,
                 state.mouse.point,
                 state.mouse.mods,
             ) catch |err| {
-                log.warn("error searching for regex links err={}", .{err});
+                log.warn("error searching for URLs err={}", .{err});
             };
 
             // From this point forward no more errors.

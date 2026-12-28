@@ -1,144 +1,299 @@
 const std = @import("std");
-const oni = @import("oniguruma");
+const uucode = @import("uucode");
 
-/// Default URL/path regex. This is used to detect URLs and file paths in
-/// terminal output.
+/// Finds URLs and file paths in terminal text.
 ///
-/// This is here in the config package because one day the matchers will be
-/// configurable and this will be a default.
+/// The matcher is liberal in what it accepts after a scheme, with exceptions
+/// for text that commonly surrounds a URL (such as a Markdown link or the end
+/// of a sentence):
 ///
-/// For scheme URLs, this regex is liberal in what it accepts after the scheme,
-/// with exceptions for URLs ending with . or ). Although such URLs are
-/// perfectly valid, it is common for text to contain URLs surrounded by
-/// parentheses (such as in Markdown links) or at the end of sentences.
-/// Therefore, this regex excludes them as follows:
+/// 1. A match does not end with `.` or `,`.
+/// 2. A match ends with `)` or `]` only if it contains the opening bracket.
 ///
-/// 1. Do not match regexes ending with .
-/// 2. Do not match regexes ending with ), except for ones which contain a (
-///    without a subsequent )
-///
-/// Rule 2 means that we handle the following two cases:
+/// This handles the following two cases:
 ///
 ///   "https://en.wikipedia.org/wiki/Rust_(video_game)" (include parens)
 ///   "(https://example.com)" (do not include the parens)
 ///
-/// There are many complicated cases where these heuristics break down, but
-/// handling them well requires a non-regex approach.
-const url_schemes =
-    \\https?://|mailto:|ftp://|file:|ssh:|git://|ssh://|tel:|magnet:|ipfs://|ipns://|gemini://|gopher://|news:
-;
+/// Each match is searched for as if the text began where the last one ended.
+pub const Iterator = struct {
+    text: []const u8,
+    offset: usize = 0,
 
-const ipv6_url_pattern =
-    \\(?:\[[:0-9a-fA-F]+\](?::[0-9]+)?)
-;
+    pub fn next(self: *Iterator) ?Match {
+        const match = find(self.text[self.offset..]) orelse {
+            self.offset = self.text.len;
+            return null;
+        };
+        defer self.offset += match.end;
+        return .{
+            .start = self.offset + match.start,
+            .end = self.offset + match.end,
+        };
+    }
+};
 
-const scheme_url_chars =
-    \\[\w\-.~:/?#@!$&*+,;=%]
-;
+/// A non-empty range of bytes.
+pub const Match = struct { start: usize, end: usize };
 
-const path_chars =
-    \\[\w\-.~:\/?#@!$&*+;=%]
-;
+const schemes = [_][]const u8{
+    "http://", "https://", "mailto:", "ftp://",    "file:",     "ssh:",  "git://",
+    "tel:",    "magnet:",  "ipfs://", "ipns://", "gemini://", "gopher://", "news:",
+};
 
-const optional_bracketed_word_suffix =
-    \\(?:[\(\[]\w*[\)\]])?
-;
+fn find(text: []const u8) ?Match {
+    var start: usize = 0;
+    while (start < text.len) : (start += std.unicode.utf8ByteSequenceLength(text[start]) catch 1) {
+        const end = schemeUrl(text, start) orelse
+            rootedPath(text, start) orelse
+            barePath(text, start) orelse
+            continue;
+        return .{ .start = start, .end = end };
+    }
+    return null;
+}
 
-const no_trailing_punctuation =
-    \\(?<![,.])
-;
+/// The end of a URL with an explicit scheme (http, mailto, ftp, etc.).
+fn schemeUrl(text: []const u8, start: usize) ?usize {
+    var pos = for (schemes) |scheme| {
+        if (std.mem.startsWith(u8, text[start..], scheme)) break start + scheme.len;
+    } else return null;
 
-// A path can't end in sentence punctuation, except for the dots of a
-// `.` or `..` path segment.
-const no_trailing_path_punctuation =
-    \\(?:(?<![:.;!?])|(?<=\/\.)(?!\.)|(?<=\/\.\.)(?!\.))
-;
+    var end: ?usize = null;
+    while (pos < text.len) {
+        if (ipv6End(text, pos)) |ipv6_end| {
+            pos = ipv6_end;
+            end = pos;
+            continue;
+        }
 
-const dotted_path_lookahead =
-    \\(?=[\w\-.~:\/?#@!$&*+;=%]*\.)
-;
+        const run_end = schemeRunEnd(text, pos);
+        if (run_end == pos) break;
+        const trimmed = std.mem.trimEnd(u8, text[pos..run_end], ",.");
+        if (trimmed.len > 0) end = pos + trimmed.len;
+        pos = run_end;
 
-// Like dotted_path_lookahead, but a dot at the end of the path doesn't count.
-const bare_dotted_path_lookahead =
-    \\(?=[\w\-.~:\/?#@!$&*+;=%]*\.[\w\-.~:\/?#@!$&*+;=%])
-;
+        if (bracketedWordEnd(text, pos)) |word_end| {
+            pos = word_end;
+            end = pos;
+        }
+    }
+    return end;
+}
 
-const non_dotted_path_lookahead =
-    \\(?![\w\-.~:\/?#@!$&*+;=%]*\.)
-;
+/// The end of a path that begins with `/`, `./`, `../`, `~/`, a hidden
+/// directory or a `$VARIABLE`, which may have directories before it.
+fn rootedPath(text: []const u8, start: usize) ?usize {
+    const rest = text[start..];
+    const prefix_end = switch (rest[0]) {
+        '.' => if (std.mem.startsWith(u8, rest, "../"))
+            start + 3
+        else if (std.mem.startsWith(u8, rest, "./"))
+            start + 2
+        else
+            directoryEnd(text, start + 1) orelse return null,
 
-const dotted_path_space_segments =
-    \\(?:(?<![:;!?]) (?!\w+:\/\/)(?!\.{0,2}\/)(?!~\/)[\w\-.~:\/?#@!$&*+;=%]*[\/.])*
-;
+        '~' => if (std.mem.startsWith(u8, rest, "~/") and !wordBefore(text, start))
+            start + 2
+        else
+            return null,
 
-const any_path_space_segments =
-    \\(?:(?<![:;!?]) (?!\w+:\/\/)(?!\.{0,2}\/)(?!~\/)[\w\-.~:\/?#@!$&*+;=%]+)*
-;
+        '/' => prefix: {
+            if (std.mem.startsWith(u8, rest, "//")) return null;
+            if (start > 0 and (text[start - 1] == '~' or text[start - 1] == '/')) return null;
+            if (wordBefore(text, start)) return null;
+            break :prefix start + 1;
+        },
 
-// Branch 1: URLs with explicit schemes (http, mailto, ftp, etc.).
-const scheme_url_branch =
-    "(?:" ++ url_schemes ++ ")" ++
-    "(?:" ++ ipv6_url_pattern ++ "|" ++ scheme_url_chars ++ "+" ++ optional_bracketed_word_suffix ++ ")+" ++
-    no_trailing_punctuation;
+        else => variable: {
+            if (wordBefore(text, start)) return null;
+            var pos = start;
+            while (directoryEnd(text, pos)) |end| pos = end;
+            break :variable variableEnd(text, pos) orelse return null;
+        },
+    };
 
-const rooted_or_relative_path_prefix =
-    \\(?:\.\.\/|\.\/|(?<!\w)~\/|(?:[\w][\w\-.]*\/)*(?<!\w)\$[A-Za-z_]\w*\/|\.[\w][\w\-.]*\/|(?<![\w~\/])\/(?!\/))
-;
+    // A path with a dot in it is treated as file-like: what follows a space
+    // only belongs to it up to a slash or a dot. Without a dot, directory-like
+    // paths with spaces are captured whole.
+    const run_end = pathRunEnd(text, prefix_end);
+    if (run_end == prefix_end) return null;
+    const dotted = std.mem.findScalar(u8, text[prefix_end..run_end], '.') != null;
 
-// Branch 2: Absolute paths and dot-relative paths (/, ./, ../).
-// A dotted segment is treated as file-like, while the undotted case stays
-// broad to capture directory-like paths with spaces.
-const rooted_or_relative_path_branch =
-    rooted_or_relative_path_prefix ++
-    "(?:" ++
-    dotted_path_lookahead ++
-    path_chars ++ "+" ++
-    dotted_path_space_segments ++
-    no_trailing_path_punctuation ++
-    "|" ++
-    non_dotted_path_lookahead ++
-    path_chars ++ "+" ++
-    any_path_space_segments ++
-    no_trailing_path_punctuation ++
-    ")";
+    var end = lastPathEnd(text, prefix_end, run_end, false);
+    var pos = run_end;
+    while (spacedSegment(text, pos)) |segment| {
+        const segment_end = pathRunEnd(text, segment);
+        if (segment_end == segment) break;
+        if (lastPathEnd(text, segment, segment_end, dotted)) |segment_path_end| end = segment_path_end;
+        if (dotted and !isDotOrSlash(text[segment_end - 1])) break;
+        pos = segment_end;
+    }
+    return end;
+}
 
-// Branch 3: Bare relative paths such as src/config/url.zig.
-const bare_relative_path_prefix =
-    \\(?<!\$\d*)(?<!\w)[\w][\w\-.]*\/
-;
+/// The end of a bare relative path such as src/config/url.zig. It must have a
+/// dot, and one at the end of the path doesn't count.
+fn barePath(text: []const u8, start: usize) ?usize {
+    if (wordBefore(text, start)) return null;
+    if (start > 0 and text[start - 1] == '$') return null;
+    const directory_end = directoryEnd(text, start) orelse return null;
+    const run_end = pathRunEnd(text, start);
+    const dot = std.mem.findScalar(u8, text[start..run_end], '.') orelse return null;
+    if (start + dot + 1 == run_end) return null;
+    return lastPathEnd(text, directory_end, run_end, false);
+}
 
-const bare_relative_path_branch =
-    bare_dotted_path_lookahead ++
-    bare_relative_path_prefix ++
-    path_chars ++ "+" ++
-    no_trailing_path_punctuation;
+/// The end of a name with a slash after it.
+fn directoryEnd(text: []const u8, start: usize) ?usize {
+    var pos = start + wordLen(text, start);
+    if (pos == start) return null;
+    while (pos < text.len) switch (text[pos]) {
+        '/' => return pos + 1,
+        '-', '.' => pos += 1,
+        else => {
+            const len = wordLen(text, pos);
+            if (len == 0) return null;
+            pos += len;
+        },
+    };
+    return null;
+}
 
-pub const regex =
-    scheme_url_branch ++
-    "|" ++
-    rooted_or_relative_path_branch ++
-    "|" ++
-    bare_relative_path_branch;
+/// The end of a `$VARIABLE/`.
+fn variableEnd(text: []const u8, start: usize) ?usize {
+    if (start + 1 >= text.len or text[start] != '$') return null;
+    switch (text[start + 1]) {
+        'A'...'Z', 'a'...'z', '_' => {},
+        else => return null,
+    }
+    const end = wordRunEnd(text, start + 1);
+    return if (end < text.len and text[end] == '/') end + 1 else null;
+}
 
-test "url regex" {
+/// The end of `[address]` or `[address]:port`.
+fn ipv6End(text: []const u8, start: usize) ?usize {
+    if (text[start] != '[') return null;
+    var pos = start + 1;
+    while (pos < text.len and (text[pos] == ':' or std.ascii.isHex(text[pos]))) pos += 1;
+    if (pos == start + 1 or pos == text.len or text[pos] != ']') return null;
+    pos += 1;
+
+    if (pos == text.len or text[pos] != ':') return pos;
+    var port_end = pos + 1;
+    while (port_end < text.len and std.ascii.isDigit(text[port_end])) port_end += 1;
+    return if (port_end == pos + 1) pos else port_end;
+}
+
+/// The end of `(word)` or `[word]`, where the word may be empty.
+fn bracketedWordEnd(text: []const u8, start: usize) ?usize {
+    if (start == text.len or (text[start] != '(' and text[start] != '[')) return null;
+    const end = wordRunEnd(text, start + 1);
+    if (end == text.len or (text[end] != ')' and text[end] != ']')) return null;
+    return end + 1;
+}
+
+/// The start of a path segment that continues the path ending at `pos` after
+/// a space, or null if there is no space or another link starts after it.
+fn spacedSegment(text: []const u8, pos: usize) ?usize {
+    if (pos == text.len or text[pos] != ' ') return null;
+    switch (text[pos - 1]) {
+        ':', ';', '!', '?' => return null,
+        else => {},
+    }
+
+    const start = pos + 1;
+    for ([_][]const u8{ "/", "./", "../", "~/" }) |prefix| {
+        if (std.mem.startsWith(u8, text[start..], prefix)) return null;
+    }
+    const word_end = wordRunEnd(text, start);
+    if (word_end > start and std.mem.startsWith(u8, text[word_end..], "://")) return null;
+    return start;
+}
+
+/// The last place in `text[start..end]` where a path can end, after at least
+/// one byte. A path can't end in sentence punctuation, except for the dots of
+/// a `.` or `..` path segment.
+fn lastPathEnd(text: []const u8, start: usize, end: usize, after_dot_or_slash: bool) ?usize {
+    var pos = end;
+    while (pos > start) : (pos -= 1) {
+        const ends = switch (text[pos - 1]) {
+            ':', ';', '!', '?' => false,
+            '.' => (pos == text.len or text[pos] != '.') and
+                (std.mem.endsWith(u8, text[0..pos], "/.") or
+                    std.mem.endsWith(u8, text[0..pos], "/..")),
+            '/' => true,
+            else => !after_dot_or_slash,
+        };
+        if (ends) return pos;
+    }
+    return null;
+}
+
+fn isDotOrSlash(byte: u8) bool {
+    return byte == '.' or byte == '/';
+}
+
+fn schemeRunEnd(text: []const u8, start: usize) usize {
+    var pos = start;
+    while (true) {
+        pos = pathRunEnd(text, pos);
+        if (pos == text.len or text[pos] != ',') return pos;
+        pos += 1;
+    }
+}
+
+fn pathRunEnd(text: []const u8, start: usize) usize {
+    var pos = start;
+    while (pos < text.len) switch (text[pos]) {
+        // zig fmt: off
+        '-', '.', '~', ':', '/', '?', '#', '@', '!', '$', '&', '*', '+', ';', '=', '%' => pos += 1,
+        // zig fmt: on
+        else => {
+            const len = wordLen(text, pos);
+            if (len == 0) break;
+            pos += len;
+        },
+    };
+    return pos;
+}
+
+fn wordRunEnd(text: []const u8, start: usize) usize {
+    var pos = start;
+    while (true) {
+        const len = wordLen(text, pos);
+        if (len == 0) return pos;
+        pos += len;
+    }
+}
+
+/// The length of the word character at `pos`, or zero if there is none.
+fn wordLen(text: []const u8, pos: usize) usize {
+    if (pos == text.len) return 0;
+    if (std.ascii.isAscii(text[pos])) {
+        return @intFromBool(std.ascii.isAlphanumeric(text[pos]) or text[pos] == '_');
+    }
+    const len = std.unicode.utf8ByteSequenceLength(text[pos]) catch return 0;
+    if (text.len - pos < len) return 0;
+    const cp = std.unicode.utf8Decode(text[pos..][0..len]) catch return 0;
+    return if (uucode.get(.is_word, cp)) len else 0;
+}
+
+fn wordBefore(text: []const u8, pos: usize) bool {
+    if (pos == 0) return false;
+    var start = pos - 1;
+    while (start > 0 and text[start] & 0xC0 == 0x80) start -= 1;
+    return start + wordLen(text, start) == pos;
+}
+
+test "url match" {
     const testing = std.testing;
 
-    try oni.testing.ensureInit();
-    var re = try oni.Regex.init(
-        regex,
-        .{},
-        oni.Encoding.utf8,
-        oni.Syntax.default,
-        null,
-    );
-    defer re.deinit();
-
-    // The URL cases to test what our regex matches. Feel free to add to this
+    // The URL cases to test what we match. Feel free to add to this
     // as we find bugs or just want more coverage.
     const cases = [_]struct {
         input: []const u8,
         expect: []const u8,
-        num_matches: usize = 1,
     }{
         .{
             .input = "hello https://example.com world",
@@ -543,16 +698,8 @@ test "url regex" {
     };
 
     for (cases) |case| {
-        //std.debug.print("input: {s}\n", .{case.input});
-        //std.debug.print("match: {s}\n", .{case.expect});
-        var reg = try re.search(case.input, .{});
-        //std.debug.print("count: {d}\n", .{@as(usize, reg.count())});
-        //std.debug.print("starts: {d}\n", .{reg.starts()});
-        //std.debug.print("ends: {d}\n", .{reg.ends()});
-        defer reg.deinit();
-        try testing.expectEqual(@as(usize, case.num_matches), reg.count());
-        const match = case.input[@intCast(reg.starts()[0])..@intCast(reg.ends()[0])];
-        try testing.expectEqualStrings(case.expect, match);
+        const match = find(case.input) orelse return error.TestExpectedMatch;
+        try testing.expectEqualStrings(case.expect, case.input[match.start..match.end]);
     }
 
     const no_match_cases = [_][]const u8{
@@ -578,10 +725,31 @@ test "url regex" {
         "http://[aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     };
     for (no_match_cases) |input| {
-        var result = re.search(input, .{});
-        if (result) |*reg| {
-            reg.deinit();
-            return error.TestUnexpectedResult;
-        } else |_| {}
+        try testing.expectEqual(null, find(input));
     }
+}
+
+test "url match word characters" {
+    const testing = std.testing;
+    for ([_]struct { []const u8, []const u8 }{
+        .{ "見て https://example.com/日本語。", "https://example.com/日本語" },
+        .{ "(https://example.com/ünï_½)", "https://example.com/ünï_½" },
+        .{ "é/a.b", "é/a.b" },
+        .{ "\xFF/etc/hosts\xFF", "/etc/hosts" },
+    }) |case| {
+        const input, const expected = case;
+        const match = find(input) orelse return error.TestExpectedMatch;
+        try testing.expectEqualStrings(expected, input[match.start..match.end]);
+    }
+}
+
+test "url iterator" {
+    const testing = std.testing;
+    const text = "https://a.b, mailto:c@d.e and ./f";
+    var it: Iterator = .{ .text = text };
+    for ([_][]const u8{ "https://a.b", "mailto:c@d.e", "./f" }) |expected| {
+        const match = it.next().?;
+        try testing.expectEqualStrings(expected, text[match.start..match.end]);
+    }
+    try testing.expectEqual(null, it.next());
 }
