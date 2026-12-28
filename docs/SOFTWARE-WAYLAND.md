@@ -29,8 +29,8 @@ Add `-Dwayland-rust=true` to replace libwayland-client, libffi and xkbcommon
 with the static Rust library in `pkg/wayland-client`. It needs Cargo and the
 Rust standard library for the matching Linux GNU or musl target, and none of
 the Wayland, xkbcommon or libffi packages. The default still uses the C
-libraries. Keep the Rust client opt-in until the Forge and Crabc toolchain
-qualifies the complete software build.
+libraries. Keep the Rust client opt-in until it has passed a long session on
+physical hardware.
 
 - `connection.rs` exports the libwayland-client functions that Ghostty uses
   through zig-wayland, over the protocol backend of the `wayland-client` crate that XTTY and
@@ -45,8 +45,7 @@ qualifies the complete software build.
 
 The Zig linker needs Rust's unwind runtime even with static musl. It links
 `self-contained/libunwind.a` from `rustc --print target-libdir` on musl and
-`gcc_s` on GNU. Remove this explicit linkage when the final linker supplies
-Rust's native runtime dependencies.
+`gcc_s` on GNU. The Forge and Crabc build below needs no unwinder.
 
 Check a client change on Linux, with and without the option:
 
@@ -56,6 +55,30 @@ zig build test -Dapp-runtime=wayland -Drenderer=software -Dwayland-rust=true -Dt
 sh host/wayland-fake/run.sh zig-out/bin/ghostty
 sh test/wayland-paste.sh zig-out/bin/ghostty
 ```
+
+### Forge and Crabc
+
+`dist/linux/build-forge.sh` builds the same program for x86_64 or aarch64 with
+no compiled C or C++ in it. `-Demit-program-archive=true` installs the Zig
+program as `libghostty-program.a`, and Cargo links it with the Rust client
+compiled by [Forge](https://github.com/laputa-systems/forge) and with
+[Crabc](https://github.com/joshuarli/crabc)'s libc and startup objects. Rust
+panics abort. Make the Crabc sysroot with `crabc-allocator/check_static.py
+--output DIR/sysroot` in Crabc's image for the architecture, then in a Forge
+checkout with a built backend:
+
+```sh
+export TARGET=aarch64-unknown-linux-musl PLUGIN=$PWD/target-plugin/release/librustc_codegen_forge.dylib
+CRABC=DIR scripts/forge-sysroot.sh PRODUCT crabc-abort
+FORGE=$PWD FORGE_SYSROOT=PRODUCT RUSTUP_TOOLCHAIN=nightly-2026-11-13 GHOSTTY/dist/linux/build-forge.sh OUT
+```
+
+The script fails unless the result is a static PIE with only relative
+relocations and every live object comes from Zig, Forge or Crabc. `OUT` holds
+the program, the link map and `ghostty.inputs`, which names the owner of each
+object.
+
+### Static musl
 
 Static musl release build for x86_64:
 

@@ -418,31 +418,7 @@ fn addWayland(
             dynamic_link_opts;
 
     if (self.config.wayland_rust) {
-        const triple = b.fmt("{s}-unknown-linux-{s}", .{
-            @tagName(target.result.cpu.arch),
-            @tagName(target.result.abi),
-        });
-        const cargo = b.addSystemCommand(&.{
-            "cargo", "build", "--quiet", "--release", "--locked", "--target", triple, "--target-dir",
-        });
-        cargo.setCwd(b.path("pkg/wayland-client"));
-        for ([_][]const u8{ "Cargo.toml", "Cargo.lock", ".cargo/config.toml", "lib.rs", "connection.rs", "keyboard.rs" }) |file| {
-            cargo.addFileInput(b.path(b.fmt("pkg/wayland-client/{s}", .{file})));
-        }
-        const output = cargo.addOutputDirectoryArg("target");
-        step.root_module.addObjectFile(output.path(b, b.fmt(
-            "{s}/release/libghostty_wayland_client.a",
-            .{triple},
-        )));
-        if (target.result.abi == .musl) {
-            const libdir = b.run(&.{ "rustc", "--target", triple, "--print", "target-libdir" });
-            step.root_module.addObjectFile(.{ .cwd_relative = b.pathJoin(&.{
-                std.mem.trimEnd(u8, libdir, "\r\n"),
-                "self-contained/libunwind.a",
-            }) });
-        } else {
-            step.root_module.linkSystemLibrary("gcc_s", link_opts);
-        }
+        if (step.kind != .obj) linkRustClient(step, link_opts);
     } else try translate_c.addImportToModule(b, "xkbcommon", step.root_module, .{
         .source = .{ .includes = .{ .files = &.{
             .{ .path = "xkbcommon/xkbcommon.h" },
@@ -519,6 +495,40 @@ fn addWayland(
 
     if (target.result.os.tag == .linux) {
         step.root_module.addIncludePath(b.path("src/apprt/wayland"));
+    }
+}
+
+/// Build pkg/wayland-client with Cargo and link it with Rust's unwinder.
+fn linkRustClient(
+    step: *std.Build.Step.Compile,
+    link_opts: std.Build.Module.LinkSystemLibraryOptions,
+) void {
+    const b = step.step.owner;
+    const target = step.root_module.resolved_target.?;
+    const triple = b.fmt("{s}-unknown-linux-{s}", .{
+        @tagName(target.result.cpu.arch),
+        @tagName(target.result.abi),
+    });
+    const cargo = b.addSystemCommand(&.{
+        "cargo", "build", "--quiet", "--release", "--locked", "--target", triple, "--target-dir",
+    });
+    cargo.setCwd(b.path("pkg/wayland-client"));
+    for ([_][]const u8{ "Cargo.toml", "Cargo.lock", ".cargo/config.toml", "build.rs", "lib.rs", "connection.rs", "keyboard.rs", "program.rs" }) |file| {
+        cargo.addFileInput(b.path(b.fmt("pkg/wayland-client/{s}", .{file})));
+    }
+    const output = cargo.addOutputDirectoryArg("target");
+    step.root_module.addObjectFile(output.path(b, b.fmt(
+        "{s}/release/libghostty_wayland_client.a",
+        .{triple},
+    )));
+    if (target.result.abi == .musl) {
+        const libdir = b.run(&.{ "rustc", "--target", triple, "--print", "target-libdir" });
+        step.root_module.addObjectFile(.{ .cwd_relative = b.pathJoin(&.{
+            std.mem.trimEnd(u8, libdir, "\r\n"),
+            "self-contained/libunwind.a",
+        }) });
+    } else {
+        step.root_module.linkSystemLibrary("gcc_s", link_opts);
     }
 }
 

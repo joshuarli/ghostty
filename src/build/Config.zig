@@ -22,6 +22,7 @@ xcframework_target: XCFrameworkTarget = .universal,
 /// Comptime interfaces
 app_runtime: ApprtRuntime = .none,
 wayland_rust: bool = false,
+emit_program_archive: bool = false,
 renderer: RendererBackend = .opengl,
 font_backend: FontBackend = .embedded,
 
@@ -162,6 +163,14 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     ) orelse false;
     if (config.wayland_rust and (config.app_runtime != .wayland or config.renderer != .software)) {
         @panic("-Dwayland-rust requires -Dapp-runtime=wayland -Drenderer=software");
+    }
+    config.emit_program_archive = b.option(
+        bool,
+        "emit-program-archive",
+        "Install the program as libghostty-program.a without linking it or the Rust Wayland client.",
+    ) orelse false;
+    if (config.emit_program_archive and !config.wayland_rust) {
+        @panic("-Demit-program-archive requires -Dwayland-rust=true");
     }
 
     if (config.app_runtime == .host and config.renderer != .software and config.renderer != .metal) {

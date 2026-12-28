@@ -147,7 +147,9 @@ pub fn build(b: *std.Build) !void {
             &b.addInstallFile(v.terminfo_source, "share/ghostty.terminfo").step,
         );
     } else if (config.app_runtime != .none) {
-        if (config.emit_exe) {
+        if (config.emit_program_archive) {
+            try buildpkg.GhosttyExe.installArchive(b, &config, &deps);
+        } else if (config.emit_exe) {
             exe.install();
             if (resources) |v| v.install();
         }

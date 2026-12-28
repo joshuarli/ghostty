@@ -75,12 +75,9 @@ pub const Artifact = enum {
 
     pub fn detect() Artifact {
         return switch (builtin.output_mode) {
-            .Exe => .exe,
+            // An object holds the program for a linker other than Zig's.
+            .Exe, .Obj => .exe,
             .Lib => .lib,
-            else => {
-                @compileLog(builtin.output_mode);
-                @compileError("unsupported artifact output mode");
-            },
         };
     }
 };

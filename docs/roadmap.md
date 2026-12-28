@@ -20,12 +20,14 @@ and 65 frames under Sway and passed the input method, compositor loss, pixel
 format and paste checks in [the client's guide](SOFTWARE-WAYLAND.md#build).
 Both options pass the same 110 Wayland tests on arm64.
 
-1. Build the library with Forge and link the executable with Crabc, and require
-   the input provenance that XTTY's build records. Until then it links the
-   toolchain unwinder, musl and prebuilt Rust std.
-2. Try it on physical hardware with fractional scaling, a real input method and
+[`dist/linux/build-forge.sh`](SOFTWARE-WAYLAND.md#forge-and-crabc) also builds
+this candidate with Forge and Crabc, without the toolchain unwinder, musl or
+prebuilt Rust std. These executables passed the same comparison and checks on
+native x86-64 and arm64.
+
+1. Try it on physical hardware with fractional scaling, a real input method and
    a long session.
-3. Then make it the default and delete the C client build, xkbcommon and libffi.
+2. Then make it the default and delete the C client build, xkbcommon and libffi.
 
 Keep compositor, DRM and seat authority, widgets and layout outside the shared
 client. The current AppKit

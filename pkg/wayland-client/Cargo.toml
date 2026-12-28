@@ -6,7 +6,16 @@ publish = false
 
 [lib]
 path = "lib.rs"
-crate-type = ["staticlib"]
+crate-type = ["staticlib", "rlib"]
+
+# The whole program, for a build whose Rust toolchain does the final link.
+[[bin]]
+name = "ghostty"
+path = "program.rs"
+required-features = ["program"]
+
+[features]
+program = []
 
 [dependencies]
 kbvm = { git = "https://github.com/laputa-systems/kbvm", rev = "c21a0508a6505639ec0d46e6f21a60de2d83e2e4" }
