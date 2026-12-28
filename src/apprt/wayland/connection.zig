@@ -141,33 +141,30 @@ pub const Connection = struct {
         if (self.seat) |seat| if (seat.repeatTimeoutMs()) |repeat_ms| {
             timeout = if (timeout < 0) repeat_ms else @min(timeout, repeat_ms);
         };
-        const events: i16 = switch (self.display.flush()) {
-            .SUCCESS => linux.POLL.IN,
-            // The socket is full. Return once the rest can be sent.
-            .AGAIN => linux.POLL.IN | linux.POLL.OUT,
-            else => {
-                self.display.cancelRead();
-                return error.FlushFailed;
-            },
-        };
-        self.poll_fds.clearRetainingCapacity();
-        try self.poll_fds.append(self.alloc, .{
-            .fd = self.display.getFd(),
-            .events = events,
-            .revents = 0,
-        });
-        try self.poll_fds.append(self.alloc, .{
-            .fd = self.wake_fd,
-            .events = linux.POLL.IN,
-            .revents = 0,
-        });
-        if (self.clipboard) |*clipboard| {
-            try clipboard.appendPollFds(self.alloc, &self.poll_fds);
+        {
+            errdefer self.display.cancelRead();
+            const events: i16 = switch (self.display.flush()) {
+                .SUCCESS => linux.POLL.IN,
+                // The socket is full. Return once the rest can be sent.
+                .AGAIN => linux.POLL.IN | linux.POLL.OUT,
+                else => return error.FlushFailed,
+            };
+            self.poll_fds.clearRetainingCapacity();
+            try self.poll_fds.append(self.alloc, .{
+                .fd = self.display.getFd(),
+                .events = events,
+                .revents = 0,
+            });
+            try self.poll_fds.append(self.alloc, .{
+                .fd = self.wake_fd,
+                .events = linux.POLL.IN,
+                .revents = 0,
+            });
+            if (self.clipboard) |*clipboard| {
+                try clipboard.appendPollFds(self.alloc, &self.poll_fds);
+            }
+            _ = try posix.poll(self.poll_fds.items, timeout);
         }
-        _ = posix.poll(self.poll_fds.items, timeout) catch |err| {
-            self.display.cancelRead();
-            return err;
-        };
         if (self.poll_fds.items[0].revents & linux.POLL.IN != 0) {
             if (self.display.readEvents() != .SUCCESS) return error.ReadFailed;
         } else {
