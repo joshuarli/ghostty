@@ -27,7 +27,10 @@ mute_server: ?*sound_control.Server = null,
 
 pub fn init(self: *App, core_app: *CoreApp, opts: struct {}) !void {
     _ = opts;
-    var config = try Config.load(core_app.alloc);
+    var config = if (Config.compiled_wayland)
+        try Config.softwareLaunch(core_app.alloc, @import("../../global.zig").args().vector[1..])
+    else
+        try Config.load(core_app.alloc);
     errdefer config.deinit();
     self.* = .{
         .core_app = core_app,

@@ -24,9 +24,6 @@ app_runtime: ApprtRuntime = .none,
 renderer: RendererBackend = .opengl,
 font_backend: FontBackend = .embedded,
 
-/// Feature flags
-simd: bool = true,
-
 /// Ghostty exe properties
 exe_entrypoint: ExeEntrypoint = .ghostty,
 version: std.SemanticVersion = .{ .major = 0, .minor = 0, .patch = 0 },
@@ -168,15 +165,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
             @panic("-Drenderer=software is only supported on Linux");
         }
     }
-
-    //---------------------------------------------------------------
-    // Feature Flags
-
-    config.simd = b.option(
-        bool,
-        "simd",
-        "Use simdutf and Highway. Enabled by default except for the private host engine.",
-    ) orelse (config.app_runtime != .host);
 
     //---------------------------------------------------------------
     // Ghostty Exe Properties
@@ -455,7 +443,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
         for (&[_][]const u8{
             "glslang",
             "spirv-cross",
-            "simdutf",
         }) |dep| {
             _ = b.systemIntegrationOption(dep, .{ .default = false });
         }
@@ -564,7 +551,6 @@ pub fn addLoaderArgs(self: *const Config, run: *std.Build.Step.Run) void {
 pub fn addOptions(self: *const Config, step: *std.Build.Step.Options) !void {
     // We need to break these down individual because addOption doesn't
     // support all types.
-    step.addOption(bool, "simd", self.simd);
     step.addOption(ApprtRuntime, "app_runtime", self.app_runtime);
     step.addOption(FontBackend, "font_backend", self.font_backend);
     step.addOption(RendererBackend, "renderer", self.renderer);
@@ -602,7 +588,6 @@ pub fn terminalOptions(
 ) TerminalBuildOptions {
     return .{
         .artifact = artifact,
-        .simd = self.simd,
         .tmux_control_mode = true,
         .c_abi = false,
         .features = .{},

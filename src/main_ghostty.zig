@@ -102,7 +102,15 @@ pub fn main(minimal: std.process.Init.Minimal) !MainReturn {
 
     // Create our runtime app
     var app_runtime: apprt.App = undefined;
-    try app_runtime.init(app, .{});
+    app_runtime.init(app, .{}) catch |err| {
+        if (comptime @import("config.zig").Config.compiled_wayland) {
+            if (err == error.InvalidLaunchArguments) {
+                std.debug.print("This build uses a compiled profile. Use +show-config to inspect it or -e COMMAND [ARG...] to launch a command.\n", .{});
+                std.process.exit(2);
+            }
+        }
+        return err;
+    };
     defer app_runtime.terminate();
 
     // Since - by definition - there are no surfaces when first started, the

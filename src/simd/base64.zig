@@ -1,6 +1,5 @@
 const std = @import("std");
 const builtin = @import("builtin");
-const options = @import("build_options");
 const assert = @import("../quirks.zig").inlineAssert;
 const base64_scalar = @import("base64_scalar.zig");
 const scalar_decoder = base64_scalar.scalar_decoder;
@@ -8,15 +7,6 @@ const scalar_decoder = base64_scalar.scalar_decoder;
 const log = std.log.scoped(.simd_base64);
 
 pub fn maxLen(input: []const u8) usize {
-    if (comptime options.simd) return ghostty_simd_base64_max_length(
-        input.ptr,
-        input.len,
-    );
-
-    return maxLenScalar(input);
-}
-
-fn maxLenScalar(input: []const u8) usize {
     return scalar_decoder.calcSizeForSlice(scalarInput(input)) catch |err| {
         log.warn("failed to calculate base64 size for payload: {}", .{err});
         return 0;
@@ -24,16 +14,6 @@ fn maxLenScalar(input: []const u8) usize {
 }
 
 pub fn decode(input: []const u8, output: []u8) error{Base64Invalid}![]const u8 {
-    if (comptime options.simd) {
-        const res = ghostty_simd_base64_decode(
-            input.ptr,
-            input.len,
-            output.ptr,
-        );
-        if (res < 0) return error.Base64Invalid;
-        return output[0..@intCast(res)];
-    }
-
     return decodeZig(input, output);
 }
 
@@ -44,7 +24,7 @@ noinline fn decodeZig(
     output: []u8,
 ) error{Base64Invalid}![]const u8 {
     const input = scalarInput(input_raw);
-    const size = maxLenScalar(input);
+    const size = maxLen(input);
     if (size == 0) return "";
     assert(output.len >= size);
     var consumed: usize = 0;
@@ -262,17 +242,6 @@ pub const Streaming = struct {
         return decodeStrict(self.carry[0..self.carry_len], output, .optional);
     }
 };
-
-// base64.cpp
-extern "c" fn ghostty_simd_base64_max_length(
-    input: [*]const u8,
-    len: usize,
-) usize;
-extern "c" fn ghostty_simd_base64_decode(
-    input: [*]const u8,
-    len: usize,
-    output: [*]u8,
-) isize;
 
 test "base64 Zig in-place decode matches scalar across blocks and tails" {
     const alphabet = std.base64.standard_alphabet_chars;

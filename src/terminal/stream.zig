@@ -1,6 +1,5 @@
 const streampkg = @This();
 const std = @import("std");
-const build_options = @import("terminal_options");
 const assert = @import("../quirks.zig").inlineAssert;
 const testing = std.testing;
 const Allocator = std.mem.Allocator;
@@ -846,11 +845,6 @@ pub fn Stream(comptime H: type) type {
             comptime until: bool,
             u: Until.Arg(until),
         ) void {
-            // Byte-at-a-time parsing in debug mode only. Even without
-            // SIMD support (build_options.simd == false, e.g. wasm), the
-            // batched path below is much faster than per-byte dispatch
-            // because it decodes UTF-8 in bulk (via scalar fallbacks) and
-            // hands printable runs to the handler as print_slice actions.
             if (comptime debug) {
                 for (input, 0..) |c, i| {
                     self.nextUntracked(c, until, u);
@@ -5751,8 +5745,7 @@ test "stream: apc bulk slice" {
         s.handler.buf[0..s.handler.len],
     );
 
-    // With SIMD enabled the body must arrive as a single slice.
-    if (comptime build_options.simd and !debug) {
+    if (comptime !debug) {
         try testing.expectEqual(@as(usize, 1), s.handler.slices);
         try testing.expectEqual(@as(usize, 0), s.handler.puts);
     }

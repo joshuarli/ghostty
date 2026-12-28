@@ -72,13 +72,18 @@ pub fn run(alloc: Allocator) !u8 {
         try args.parse(Options, alloc, &opts, &iter);
     }
 
-    var config = if (opts.default) try Config.default(alloc) else try Config.load(alloc);
+    var config = if (Config.compiled_wayland)
+        try Config.softwareLaunch(alloc, &.{})
+    else if (opts.default)
+        try Config.default(alloc)
+    else
+        try Config.load(alloc);
     defer config.deinit();
 
     const configfmt: configpkg.FileFormatter = .{
         .alloc = alloc,
         .config = &config,
-        .changed = !opts.default and opts.@"changes-only",
+        .changed = !Config.compiled_wayland and !opts.default and opts.@"changes-only",
         .docs = opts.docs,
     };
 

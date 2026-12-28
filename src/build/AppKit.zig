@@ -11,8 +11,6 @@ fn executable(b: *std.Build, deps: *const SharedDeps, check: bool) !*std.Build.S
     });
     const exe = b.addExecutable(.{ .name = if (check) "appkit-test" else "ghostty", .root_module = module, .use_llvm = true });
     _ = try deps.add(exe);
-    if (!config.simd) module.link_libcpp = null;
-    module.addAnonymousImport("personal_theme", .{ .root_source_file = b.path("dist/themes/Black Phosphor") });
     module.linkFramework("AppKit", .{});
     module.linkFramework("Metal", .{});
     return exe;

@@ -16,11 +16,6 @@ pub const Options = struct {
     /// Whether to build the tmux control mode parser.
     tmux_control_mode: bool,
 
-    /// Whether to build SIMD-accelerated code paths. This pulls in more
-    /// build-time dependencies and adds libc as a runtime dependency,
-    /// but results in significant performance improvements.
-    simd: bool,
-
     /// True if we should enable the "slow" runtime safety checks. These
     /// are runtime safety checks that are slower than typical and should
     /// generally be disabled in production builds.
@@ -282,7 +277,6 @@ pub const Options = struct {
         const opts = b.addOptions();
         opts.addOption(Artifact, "artifact", self.artifact);
         opts.addOption(bool, "c_abi", self.c_abi);
-        opts.addOption(bool, "simd", self.simd);
         opts.addOption(bool, "slow_runtime_safety", self.slow_runtime_safety);
         opts.addOption(bool, "tmux_control_mode", self.tmux_control_mode);
 

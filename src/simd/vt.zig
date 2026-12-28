@@ -1,16 +1,6 @@
 const std = @import("std");
-const options = @import("build_options");
 const assert = @import("../quirks.zig").inlineAssert;
 const indexOf = @import("index_of.zig").indexOf;
-
-// vt.cpp
-extern "c" fn ghostty_simd_decode_utf8_until_control_seq(
-    input: [*]const u8,
-    count: usize,
-    output: [*]u32,
-    output_count: *usize,
-    ascii: *bool,
-) usize;
 
 const DecodeResult = struct {
     consumed: usize,
@@ -32,26 +22,13 @@ pub fn utf8DecodeUntilControlSeq(
 ) DecodeResult {
     assert(output.len >= input.len);
 
-    if (comptime options.simd) {
-        var decoded: usize = 0;
-        var ascii: bool = false;
-        const consumed = ghostty_simd_decode_utf8_until_control_seq(
-            input.ptr,
-            input.len,
-            output.ptr,
-            &decoded,
-            &ascii,
-        );
-
-        return .{ .consumed = consumed, .decoded = decoded, .ascii = ascii };
-    }
-
-    return utf8DecodeUntilControlSeqScalar(input, output);
+    return decodeUtf8(input, output, true);
 }
 
-fn utf8DecodeUntilControlSeqScalar(
+fn decodeUtf8(
     input: []const u8,
     output: []u32,
+    comptime vectorize: bool,
 ) DecodeResult {
     // Find our escape
     const idx = indexOf(input, 0x1B) orelse input.len;
@@ -66,12 +43,8 @@ fn utf8DecodeUntilControlSeqScalar(
     while (decode_offset < decode.len) {
         const b0 = decode[decode_offset];
 
-        // ASCII fast path. Use vectorization if it is available. This
-        // path is only run when simd=false, but that only controls our C++
-        // simd builds. We can still rely on Zig intrinsics for platforms
-        // like wasm32+simd128.
         if (b0 < 0x80) {
-            if (comptime std.simd.suggestVectorLength(u8)) |vl| {
+            if (comptime if (vectorize) std.simd.suggestVectorLength(u8) else null) |vl| {
                 const V = @Vector(vl, u8);
                 while (decode_offset + vl <= decode.len) {
                     const v: V = decode[decode_offset..][0..vl].*;
@@ -167,13 +140,7 @@ fn utf8DecodeUntilControlSeqScalar(
     };
 }
 
-// Differential test: the SIMD implementation must agree with the
-// scalar implementation on any input. Exercises random mixtures of
-// ASCII, escapes, controls, valid and invalid UTF-8, at various
-// lengths (including chunk-boundary straddling cases).
 test "decode simd matches scalar" {
-    if (comptime !options.simd) return error.SkipZigTest;
-
     const testing = std.testing;
     var prng = std.Random.DefaultPrng.init(0xf00dface);
     const rand = prng.random();
@@ -207,7 +174,7 @@ test "decode simd matches scalar" {
         }
 
         const res_simd = utf8DecodeUntilControlSeq(input[0..len], &out_simd);
-        const res_scalar = utf8DecodeUntilControlSeqScalar(input[0..len], &out_scalar);
+        const res_scalar = decodeUtf8(input[0..len], &out_scalar, false);
         errdefer std.debug.print("input={x}\n", .{input[0..len]});
         try testing.expectEqual(res_scalar.consumed, res_simd.consumed);
         try testing.expectEqual(res_scalar.decoded, res_simd.decoded);

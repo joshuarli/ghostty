@@ -4,6 +4,8 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
+The software Wayland frontend, Zig AppKit and the private engine now use a typed compiled profile and single-window shortcuts. See [launch and settings](SOFTWARE-WAYLAND.md#launch-and-settings). The Linux software CLI rejects old settings. Laputa’s `profiles/qemu-workstation/usr/lib/laputa/terminal.xsh` still passes `--config-file` and `--command`. Migrate it to `-e` before adopting this binary. The usr installer still uses `+ssh` for terminfo. Keep the OpenGL and Swift loaders through their retirement gates.
+
 - State: active; DB is the subtractive lane of the dual terminal campaign with [XTTY](https://github.com/laputa-systems/xtty/blob/main/docs/roadmap.md), the additive Rust + Zig lane. The first accepted slice is the engine XTTY links: `-Dapp-runtime=host` builds `libghostty-engine.a` from `src/main_engine.zig`, the full surface (PTY, terminal, input encoding, fonts, Metal on macOS and the software renderer on Linux) behind a versioned C ABI. The GTK and public VT packaging cuts have landed. Laputa M2 evidence remains historical.
 - Base: rebased 2026-12-26 onto upstream `277bf810a` (56 commits). Oracle is tag `oracle/2026-12-26` (`c09e690df98da96f7e0f154df9a0be97caf8afb2`). Pre-rebase history is branch `backup/pre-upstream-2026-12-26`.
 - Verified at the oracle: macOS `zig build test -Demit-macos-app=false`, 4565 passed, 32 skipped, xcodebuild unit tests included (pre-rebase tree: 4538 passed, 32 skipped); native aarch64 Alpine software profile, 112 Wayland and 153 renderer tests passed.
@@ -45,8 +47,8 @@ Next, in order:
 
 1. The first `work/no-c` cut landed at `3fca55a63` after the [push gate](https://github.com/joshuarli/ghostty/actions/runs/52224370070).
 2. The arm64 base64 path and macOS shim removals landed at `547a08170`. [XTTY PR 4](https://github.com/laputa-systems/xtty/pull/4) checks archive members on cache hits and fresh builds. The AppKit candidate and image defaults landed at `569d8ec55` after the [push gate](https://github.com/joshuarli/ghostty/actions/runs/52234031342). Keep `oracle.lock` fixed.
-3. Continue XT6. C and C++ left after the branch: glslang and SPIRV-Cross for runtime GLSL in standalone macOS Ghostty, simdutf, Highway and `src/simd/*.cpp` in standalone builds, libwayland-client and xkbcommon in the native Linux frontend, and glad for OpenGL. Both macOS C shims are gone. The private archive contains only `ghostty_zcu.o` and `compiler_rt.o` on macOS and Linux. The final Linux executable still depends on musl. The CoreText bounds wrapper was unused. `cd pkg/macos && zig build test -Doptimize=ReleaseSafe` checks the direct call against typographic measurements.
-4. Wave 3 as in **Sequence**: DB2, DB5F and the rest of DB5G. DB5I waits for Linux hardware. Then DB6 and DB7, with a 24-hour soak for each release target.
+3. All builds use Zig for UTF-8, width, search and base64. The simdutf and Highway packages and `-Dsimd` switch are gone. Continue XT6. C and C++ left after the branch: glslang and SPIRV-Cross for runtime GLSL in standalone macOS Ghostty, libwayland-client and xkbcommon in the native Linux frontend, and glad for OpenGL. Both macOS C shims are gone. The private archive contains only `ghostty_zcu.o` and `compiler_rt.o` on macOS and Linux. The final Linux executable still depends on musl. The CoreText bounds wrapper was unused. `cd pkg/macos && zig build test -Doptimize=ReleaseSafe` checks the direct call against typographic measurements.
+4. Wave 3 continues with DB2, retirement of the legacy loaders and the rest of DB5G. DB5I waits for Linux hardware. Then DB6 and DB7, with a 24-hour soak for each release target.
 
 **Shared priorities after the pin**
 
@@ -238,4 +240,3 @@ DB6 adds shared lab qualification and DB7 publishes paired comparisons using XTT
 ### Resume instruction
 
 Read both roadmaps and continue the current wave in **Sequence** from clean worktrees. All scope decisions are settled. DB1 and DB5F shared build/config/action edits are coordinator-serialized; inventory/generation work may run independently, with one writer per overlapping file. Integrate small tested leaf patches as ready. DB5I waits for DB3 parity; DB5E and DB5G deletions wait for consumer proof/migration, not further preference decisions. Narrow shared interfaces only after consumers are integrated. Keep old released artifacts available as rollback. Update Status and Sequence after each accepted slice, preserve exact test results and skips. Any failure to prove static shader compatibility, aarch64 or asset rights parks the corresponding release gate, not unrelated cuts.
-

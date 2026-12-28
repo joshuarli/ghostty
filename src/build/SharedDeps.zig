@@ -173,6 +173,9 @@ pub fn add(
 
     // Every exe gets build options populated
     step.root_module.addOptions("build_options", self.options);
+    step.root_module.addAnonymousImport("personal_theme", .{
+        .root_source_file = b.path("dist/themes/Black Phosphor"),
+    });
 
     // Every exe needs the terminal options
     self.config.terminalOptions(.ghostty, optimize).add(b, step.root_module);
@@ -263,13 +266,6 @@ pub fn add(
         }
     }
 
-    // Simd
-    if (self.config.simd) try addSimd(
-        b,
-        step.root_module,
-        &static_libs,
-    );
-
     // On Linux, we need to add a couple common library paths that aren't
     // on the standard search list. i.e. GTK is often in /usr/lib/x86_64-linux-gnu
     // on x86_64.
@@ -284,7 +280,7 @@ pub fn add(
     // C files
     step.root_module.link_libc = true;
 
-    step.root_module.link_libcpp = true;
+    if (shader_compilers) step.root_module.link_libcpp = true;
 
     // We always require the system SDK so that our system headers are available.
     // This makes things like `os/log.h` available for cross-compiling.
@@ -604,114 +600,6 @@ fn buildStaticWayland(
         lib.root_module.addCSourceFile(.{ .file = file, .flags = &.{} });
     }
     return lib;
-}
-
-/// Add only the dependencies required for `Config.simd` enabled. This also
-/// adds all the simd source files for compilation.
-pub fn addSimd(
-    b: *std.Build,
-    m: *std.Build.Module,
-    static_libs: ?*LazyPathList,
-) !void {
-    const target = m.resolved_target.?;
-    const optimize = m.optimize.?;
-    const system_highway = b.systemIntegrationOption("highway", .{ .default = false });
-
-    // Simdutf
-    if (b.systemIntegrationOption("simdutf", .{})) {
-        m.linkSystemLibrary("simdutf", dynamic_link_opts);
-    } else {
-        if (b.lazyDependency("simdutf", .{
-            .target = target,
-            .optimize = optimize,
-            .no_libcxx = true,
-        })) |simdutf_dep| {
-            m.linkLibrary(simdutf_dep.artifact("simdutf"));
-            if (static_libs) |v| try v.append(
-                b.allocator,
-                simdutf_dep.artifact("simdutf").getEmittedBin(),
-            );
-        }
-    }
-
-    // Highway
-    if (system_highway) {
-        m.linkSystemLibrary("libhwy", dynamic_link_opts);
-    } else {
-        if (b.lazyDependency("highway", .{
-            .target = target,
-            .optimize = optimize,
-        })) |highway_dep| {
-            m.linkLibrary(highway_dep.artifact("highway"));
-            if (static_libs) |v| try v.append(
-                b.allocator,
-                highway_dep.artifact("highway").getEmittedBin(),
-            );
-        }
-    }
-
-    // SIMD C++ files
-    m.addIncludePath(b.path("src"));
-    {
-        // From hwy/detect_targets.h
-        const HWY_AVX10_2: c_int = 1 << 3;
-        const HWY_AVX3_SPR: c_int = 1 << 4;
-        const HWY_AVX3_ZEN4: c_int = 1 << 6;
-        const HWY_AVX3_DL: c_int = 1 << 7;
-        const HWY_AVX3: c_int = 1 << 8;
-
-        var flags: std.ArrayList([]const u8) = .empty;
-
-        // Highway 1.2 asks for the "evex512" target feature in its AVX-512
-        // target attributes on any clang 18 or newer, and clang 22 removed
-        // that feature (llvm/llvm-project#157034), so with the clang in
-        // current Zig those targets don't compile. (Before that, Zig 0.13
-        // couldn't build them either:
-        // https://github.com/ziglang/zig/issues/20414.) Highway 1.4 only
-        // asks for it where the compiler has it, so this can go when we
-        // update to it. Our Highway code gains little from AVX-512 over
-        // AVX2; simdutf, which does the UTF-8 decoding, keeps its AVX-512
-        // kernels.
-        const HWY_DISABLED_TARGETS: c_int = HWY_AVX10_2 | HWY_AVX3_SPR | HWY_AVX3_ZEN4 | HWY_AVX3_DL | HWY_AVX3;
-        if (target.result.cpu.arch == .x86_64) try flags.append(
-            b.allocator,
-            b.fmt("-DHWY_DISABLED_TARGETS={}", .{HWY_DISABLED_TARGETS}),
-        );
-
-        try flags.append(
-            b.allocator,
-            "-std=c++17",
-        );
-
-        // Keep our SIMD sources in the same Highway header mode as the
-        // vendored package build so HWY's inline dispatch/runtime helpers
-        // have a consistent ABI.
-        if (!system_highway) try flags.append(
-            b.allocator,
-            "-DHWY_NO_LIBCXX",
-        );
-
-        // When using the vendored simdutf, build its headers in no-libcxx
-        // mode so we don't need C++ standard library headers at all.
-        // System simdutf headers may not support this define.
-        if (!b.systemIntegrationOption("simdutf", .{})) try flags.append(
-            b.allocator,
-            "-DSIMDUTF_NO_LIBCXX",
-        );
-
-        try flags.append(b.allocator, "-fvisibility=hidden");
-
-        m.addCSourceFiles(.{
-            .files = &.{
-                "src/simd/base64.cpp",
-                "src/simd/codepoint_width.cpp",
-                "src/simd/index_of.cpp",
-                "src/simd/utf8_count.cpp",
-                "src/simd/vt.cpp",
-            },
-            .flags = flags.items,
-        });
-    }
 }
 
 // For dynamic linking, we prefer dynamic linking and to search by

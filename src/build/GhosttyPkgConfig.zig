@@ -49,8 +49,7 @@ pub const Options = struct {
     libs_private: []const []const u8 = &.{},
 
     /// The `Requires.private:` field, for other pkg-config modules that
-    /// only static linking needs, for example `&.{"simdutf"}`. Shared by
-    /// both files.
+    /// only static linking needs. Shared by both files.
     reqs_private: []const []const u8 = &.{},
 
     /// Whether the files find the install tree relative to their own

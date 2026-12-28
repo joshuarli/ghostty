@@ -65,10 +65,8 @@
             .lazy = true,
         },
         // C libs
-        .highway = .{ .path = "./pkg/highway", .lazy = true },
         .macos = .{ .path = "./pkg/macos", .lazy = true },
         .opengl = .{ .path = "./pkg/opengl", .lazy = true },
-        .simdutf = .{ .path = "./pkg/simdutf", .lazy = true },
 
         // Shader translation
         .glslang = .{ .path = "./pkg/glslang", .lazy = true },

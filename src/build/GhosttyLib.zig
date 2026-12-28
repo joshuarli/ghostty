@@ -42,11 +42,6 @@ pub fn initStatic(
         .use_llvm = true,
     });
 
-    if (deps.config.app_runtime == .host) lib.root_module.addAnonymousImport(
-        "personal_theme",
-        .{ .root_source_file = b.path("dist/themes/Black Phosphor") },
-    );
-
     // These must be bundled since we're compiling into a static lib.
     // Otherwise, you get undefined symbol errors.
     lib.bundle_compiler_rt = true;

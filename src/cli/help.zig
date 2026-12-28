@@ -34,7 +34,18 @@ pub fn run(alloc: Allocator) !u8 {
     var buffer: [2048]u8 = undefined;
     var stdout_writer = std.Io.File.stdout().writer(global.io(), &buffer);
     const stdout = &stdout_writer.interface;
-    try stdout.writeAll(
+    const compiled = @import("../config.zig").Config.compiled_wayland;
+    try stdout.writeAll(if (compiled)
+        \\Usage: ghostty [-e COMMAND [ARG...]]
+        \\       ghostty +ACTION
+        \\
+        \\This build uses a compiled profile. Inspect it with ghostty +show-config.
+        \\Run a command with ghostty -e top. Arguments after -e belong to the child.
+        \\
+        \\Available actions:
+        \\
+        \\
+    else
         \\Usage: ghostty [+action] [options]
         \\
         \\Run the Ghostty terminal emulator or a specific helper action.
@@ -64,6 +75,7 @@ pub fn run(alloc: Allocator) !u8 {
     );
 
     inline for (@typeInfo(Action).@"enum".field_names) |field| {
+        if (comptime compiled and std.mem.eql(u8, field, "validate-config")) continue;
         try stdout.print("  +{s}\n", .{field});
     }
 

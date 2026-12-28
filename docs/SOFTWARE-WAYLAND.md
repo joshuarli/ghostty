@@ -4,6 +4,19 @@ This profile runs Ghostty's terminal core as a single-window Wayland terminal
 with a CPU rasterizer and `wl_shm` presentation. It does not create an EGL or
 OpenGL context, read pixels back from a GPU, or load Mesa's software GL driver.
 
+## Launch and settings
+
+Run `ghostty` to start `~/.local/bin/ish` or `ghostty -e /bin/sh` to choose a
+command. Every argument after `-e` goes to the child, including arguments
+starting with `+` or `--`. Use `ghostty +show-config` to inspect the compiled
+profile and `ghostty +show-terminfo` to export the terminal description.
+
+The software frontend reads no config files, includes or theme directories.
+The build embeds the Black Phosphor palette. Remove configuration flags from
+launchers and replace `--command=direct:PROGRAM` with `-e PROGRAM` followed
+by separate arguments. Configuration flags, a bare `-e` and `+validate-config`
+exit with status 2. The OpenGL frontend still uses the file-based loader.
+
 ## Build
 
 Native debug build:
@@ -68,14 +81,10 @@ The target is sRGB encoded. The default `linear-corrected` blending decodes to
 uses the same luminance mapping as the GPU shaders. The `native` mode blends in
 encoded space.
 
-Custom GLSL is a GPU-profile feature. The software profile logs `custom shaders
-are unsupported by this renderer; ignoring them` and keeps running with the
-built-in raster pipeline.
-
-`crt-effect = true` draws one fixed effect, the port of
+Custom GLSL is a GPU-profile feature. The software frontend keeps the
+CRT effect off. The private engine can enable the port of
 `src/renderer/shaders/black-phosphor-pulse.glsl` in
-`src/renderer/software/crt.zig`. It is off by default in this profile. The
-effect reads the finished target and writes a second buffer, which is what gets
+`src/renderer/software/crt.zig` when creating a session. The effect reads the finished target and writes a second buffer, which is what gets
 presented. It redraws the rows whose source changed and the spans that pulse,
 and asks for animation frames only while something pulses. On macOS,
 `src/renderer/metal/crt_test.zig` runs the shader on the GPU and compares.
@@ -132,8 +141,7 @@ another program holds the device, and it needs permission for `/dev/snd`,
 usually the `audio` group. Ghostty opens the device when a sound is queued and
 releases it two seconds after the last one, and it logs a warning when the
 device is busy or missing. Sounds queued while the device is unavailable are
-dropped, not replayed later. Sound settings are read at startup and are not
-applied on configuration reload.
+dropped, not replayed later. Sound settings are compiled in. The mute server remains available at runtime.
 
 ## Limits
 

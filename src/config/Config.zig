@@ -3668,6 +3668,73 @@ pub fn load(alloc_gpa: Allocator) !Config {
     return result;
 }
 
+pub const compiled_wayland = build_config.app_runtime == .wayland and build_config.renderer == .software;
+
+fn personalDefaults() Config {
+    @setEvalBranchQuota(500_000);
+    var result: Config = .{ .@"config-default-files" = false, .theme = null };
+    var lines = std.mem.tokenizeScalar(u8, @embedFile("personal_theme"), '\n');
+    while (lines.next()) |line| {
+        if (line[0] == '#') continue;
+        const split = std.mem.indexOfScalar(u8, line, '=') orelse unreachable;
+        const key = std.mem.trim(u8, line[0..split], " ");
+        const value = std.mem.trim(u8, line[split + 1 ..], " ");
+        if (std.mem.eql(u8, key, "palette")) {
+            result.palette.parseCLI(value) catch unreachable;
+        } else {
+            const color = Color.parseCLI(value) catch unreachable;
+            @field(result, key) = switch (@TypeOf(@field(result, key))) {
+                Color => color,
+                ?TerminalColor, ?BoldColor => .{ .color = color },
+                else => @compileError("unsupported personal theme key " ++ key),
+            };
+        }
+    }
+    return result;
+}
+
+pub fn personal(gpa: Allocator, argv: []const [*:0]const u8) !Config {
+    var result = comptime personalDefaults();
+    result._arena = .init(gpa);
+    errdefer result.deinit();
+    const arena = result._arena.?.allocator();
+    try result.keybind.bindSingleWindow(arena);
+    if (argv.len != 0) {
+        const command = try arena.alloc([:0]const u8, argv.len);
+        for (command, argv) |*dest, arg| dest.* = try arena.dupeSentinel(u8, std.mem.span(arg), 0);
+        result.@"initial-command" = .{ .direct = command };
+        result.@"quit-after-last-window-closed" = true;
+    }
+    return result;
+}
+
+pub fn softwareLaunch(gpa: Allocator, args: []const [*:0]const u8) !Config {
+    if (args.len != 0 and (args.len < 2 or !std.mem.eql(u8, std.mem.span(args[0]), "-e")))
+        return error.InvalidLaunchArguments;
+    var result = try personal(gpa, if (args.len == 0) &.{} else args[1..]);
+    errdefer result.deinit();
+    result.command = .{ .shell = "~/.local/bin/ish" };
+    try result.finalize();
+    return result;
+}
+
+test "compiled profile preserves child arguments and rejects runtime settings" {
+    const testing = std.testing;
+    var cfg = try softwareLaunch(testing.allocator, &.{ "-e", "sh", "+x", "--theme=other" });
+    defer cfg.deinit();
+    try testing.expect(cfg.keybind.set.getTrigger(.reload_config) == null);
+    try testing.expect(cfg.keybind.set.getTrigger(.new_tab) == null);
+    try testing.expect(cfg.keybind.set.getTrigger(.reset_font_size) != null);
+    try testing.expectEqualStrings("+x", cfg.@"initial-command".?.direct[1]);
+    try testing.expectEqualStrings("--theme=other", cfg.@"initial-command".?.direct[2]);
+    try testing.expectEqualStrings("~/.local/bin/ish", cfg.command.?.shell);
+    try testing.expectEqual(@as(u8, 0x0b), cfg.background.r);
+    try testing.expectEqual(@as(u8, 0xf9), cfg.palette.value[15].b);
+    try testing.expectEqual(@as(usize, 0), cfg._replay_steps.items.len);
+    try testing.expectError(error.InvalidLaunchArguments, softwareLaunch(testing.allocator, &.{"-e"}));
+    try testing.expectError(error.InvalidLaunchArguments, softwareLaunch(testing.allocator, &.{"--config-file=other"}));
+}
+
 pub fn default(alloc_gpa: Allocator) Allocator.Error!Config {
     // Build up our basic config
     var result: Config = .{
@@ -6038,27 +6105,7 @@ pub const Keybinds = struct {
         table: []const u8,
     } = .root,
 
-    pub fn init(self: *Keybinds, alloc: Allocator) !void {
-        // We don't clear the memory because it's in the arena and unlikely
-        // to be free-able anyways (since arenas can only clear the last
-        // allocated value). This isn't a memory leak because the arena
-        // will be freed when the config is freed.
-        self.set = .{};
-        self.tables = .empty;
-        self.chain_target = .root;
-
-        // keybinds for opening and reloading config
-        try self.set.put(
-            alloc,
-            .{ .key = .{ .unicode = ',' }, .mods = inputpkg.ctrlOrSuper(.{ .shift = true }) },
-            .{ .reload_config = {} },
-        );
-        try self.set.put(
-            alloc,
-            .{ .key = .{ .unicode = ',' }, .mods = inputpkg.ctrlOrSuper(.{}) },
-            .{ .open_config = .default },
-        );
-
+    fn bindSingleWindow(self: *Keybinds, alloc: Allocator) !void {
         {
             try self.set.put(
                 alloc,
@@ -6137,24 +6184,6 @@ pub const Keybinds = struct {
             .{ .reset_font_size = {} },
         );
 
-        try self.set.put(
-            alloc,
-            .{ .key = .{ .unicode = 'j' }, .mods = .{ .shift = true, .ctrl = true, .super = true } },
-            .{ .write_screen_file = .copy },
-        );
-
-        try self.set.put(
-            alloc,
-            .{ .key = .{ .unicode = 'j' }, .mods = inputpkg.ctrlOrSuper(.{ .shift = true }) },
-            .{ .write_screen_file = .paste },
-        );
-
-        try self.set.put(
-            alloc,
-            .{ .key = .{ .unicode = 'j' }, .mods = inputpkg.ctrlOrSuper(.{ .shift = true, .alt = true }) },
-            .{ .write_screen_file = .open },
-        );
-
         // Expand Selection
         try self.set.putFlags(
             alloc,
@@ -6205,6 +6234,165 @@ pub const Keybinds = struct {
             .{ .performable = true },
         );
 
+        // Toggle fullscreen
+        try self.set.put(
+            alloc,
+            .{ .key = .{ .physical = .enter }, .mods = inputpkg.ctrlOrSuper(.{}) },
+            .{ .toggle_fullscreen = {} },
+        );
+
+        if (comptime builtin.target.os.tag.isDarwin()) {
+            try self.set.put(
+                alloc,
+                .{ .key = .{ .unicode = 'q' }, .mods = .{ .super = true } },
+                .{ .quit = {} },
+            );
+            try self.set.putFlags(
+                alloc,
+                .{ .key = .{ .unicode = 'k' }, .mods = .{ .super = true } },
+                .{ .clear_screen = {} },
+                .{ .performable = true },
+            );
+            try self.set.put(
+                alloc,
+                .{ .key = .{ .unicode = 'a' }, .mods = .{ .super = true } },
+                .{ .select_all = {} },
+            );
+
+            try self.set.put(
+                alloc,
+                .{ .key = .{ .unicode = 'w' }, .mods = .{ .super = true } },
+                .{ .close_surface = {} },
+            );
+            try self.set.put(
+                alloc,
+                .{ .key = .{ .unicode = 'w' }, .mods = .{ .super = true, .shift = true } },
+                .{ .close_window = {} },
+            );
+            try self.set.put(
+                alloc,
+                .{ .key = .{ .unicode = 'w' }, .mods = .{ .super = true, .shift = true, .alt = true } },
+                .{ .close_all_windows = {} },
+            );
+
+            // Alternate keybind, common to Mac programs
+            try self.set.put(
+                alloc,
+                .{ .key = .{ .unicode = 'f' }, .mods = .{ .super = true, .ctrl = true } },
+                .{ .toggle_fullscreen = {} },
+            );
+
+            // Selection clipboard paste, matches Terminal.app
+            try self.set.put(
+                alloc,
+                .{ .key = .{ .unicode = 'v' }, .mods = .{ .super = true, .shift = true } },
+                .{ .paste_from_selection = {} },
+            );
+
+            // "Natural text editing" keybinds. This forces these keys to go back
+            // to legacy encoding (not fixterms). It seems macOS users more than
+            // others are used to these keys so we set them as defaults. If
+            // people want to get back to the fixterm encoding they can set
+            // the keybinds to `unbind`.
+            try self.set.put(
+                alloc,
+                .{ .key = .{ .physical = .arrow_right }, .mods = .{ .super = true } },
+                .{ .text = "\\x05" },
+            );
+            try self.set.put(
+                alloc,
+                .{ .key = .{ .physical = .arrow_left }, .mods = .{ .super = true } },
+                .{ .text = "\\x01" },
+            );
+            try self.set.put(
+                alloc,
+                .{ .key = .{ .physical = .backspace }, .mods = .{ .super = true } },
+                .{ .text = "\\x15" },
+            );
+            try self.set.put(
+                alloc,
+                .{ .key = .{ .physical = .arrow_left }, .mods = .{ .alt = true } },
+                .{ .esc = "b" },
+            );
+            try self.set.put(
+                alloc,
+                .{ .key = .{ .physical = .arrow_right }, .mods = .{ .alt = true } },
+                .{ .esc = "f" },
+            );
+        } else {
+            try self.set.put(
+                alloc,
+                .{ .key = .{ .unicode = 'w' }, .mods = .{ .ctrl = true, .shift = true } },
+                .{ .close_surface = {} },
+            );
+            try self.set.put(
+                alloc,
+                .{ .key = .{ .unicode = 'q' }, .mods = .{ .ctrl = true, .shift = true } },
+                .{ .quit = {} },
+            );
+            try self.set.put(
+                alloc,
+                .{ .key = .{ .physical = .f4 }, .mods = .{ .alt = true } },
+                .{ .close_window = {} },
+            );
+
+            // Terminal
+            try self.set.put(
+                alloc,
+                .{ .key = .{ .unicode = 'a' }, .mods = .{ .shift = true, .ctrl = true } },
+                .{ .select_all = {} },
+            );
+
+            // Selection clipboard paste
+            try self.set.put(
+                alloc,
+                .{ .key = .{ .physical = .insert }, .mods = .{ .shift = true } },
+                .{ .paste_from_selection = {} },
+            );
+        }
+    }
+
+    pub fn init(self: *Keybinds, alloc: Allocator) !void {
+        // We don't clear the memory because it's in the arena and unlikely
+        // to be free-able anyways (since arenas can only clear the last
+        // allocated value). This isn't a memory leak because the arena
+        // will be freed when the config is freed.
+        self.set = .{};
+        self.tables = .empty;
+        self.chain_target = .root;
+
+        // keybinds for opening and reloading config
+        try self.set.put(
+            alloc,
+            .{ .key = .{ .unicode = ',' }, .mods = inputpkg.ctrlOrSuper(.{ .shift = true }) },
+            .{ .reload_config = {} },
+        );
+        try self.set.put(
+            alloc,
+            .{ .key = .{ .unicode = ',' }, .mods = inputpkg.ctrlOrSuper(.{}) },
+            .{ .open_config = .default },
+        );
+
+        try self.bindSingleWindow(alloc);
+
+        try self.set.put(
+            alloc,
+            .{ .key = .{ .unicode = 'j' }, .mods = .{ .shift = true, .ctrl = true, .super = true } },
+            .{ .write_screen_file = .copy },
+        );
+
+        try self.set.put(
+            alloc,
+            .{ .key = .{ .unicode = 'j' }, .mods = inputpkg.ctrlOrSuper(.{ .shift = true }) },
+            .{ .write_screen_file = .paste },
+        );
+
+        try self.set.put(
+            alloc,
+            .{ .key = .{ .unicode = 'j' }, .mods = inputpkg.ctrlOrSuper(.{ .shift = true, .alt = true }) },
+            .{ .write_screen_file = .open },
+        );
+
         // Tabs common to all platforms
         try self.set.put(
             alloc,
@@ -6223,21 +6411,6 @@ pub const Keybinds = struct {
                 alloc,
                 .{ .key = .{ .unicode = 'n' }, .mods = .{ .ctrl = true, .shift = true } },
                 .{ .new_window = {} },
-            );
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .unicode = 'w' }, .mods = .{ .ctrl = true, .shift = true } },
-                .{ .close_surface = {} },
-            );
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .unicode = 'q' }, .mods = .{ .ctrl = true, .shift = true } },
-                .{ .quit = {} },
-            );
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .physical = .f4 }, .mods = .{ .alt = true } },
-                .{ .close_window = {} },
             );
             try self.set.put(
                 alloc,
@@ -6393,20 +6566,6 @@ pub const Keybinds = struct {
                 .{ .move_tab = 1 },
                 .{ .performable = true },
             );
-
-            // Terminal
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .unicode = 'a' }, .mods = .{ .shift = true, .ctrl = true } },
-                .{ .select_all = {} },
-            );
-
-            // Selection clipboard paste
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .physical = .insert }, .mods = .{ .shift = true } },
-                .{ .paste_from_selection = {} },
-            );
         }
         {
             // On macOS we default to super but everywhere else
@@ -6477,13 +6636,6 @@ pub const Keybinds = struct {
             );
         }
 
-        // Toggle fullscreen
-        try self.set.put(
-            alloc,
-            .{ .key = .{ .physical = .enter }, .mods = inputpkg.ctrlOrSuper(.{}) },
-            .{ .toggle_fullscreen = {} },
-        );
-
         // Toggle zoom a split
         try self.set.put(
             alloc,
@@ -6500,23 +6652,6 @@ pub const Keybinds = struct {
 
         // Mac-specific keyboard bindings.
         if (comptime builtin.target.os.tag.isDarwin()) {
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .unicode = 'q' }, .mods = .{ .super = true } },
-                .{ .quit = {} },
-            );
-            try self.set.putFlags(
-                alloc,
-                .{ .key = .{ .unicode = 'k' }, .mods = .{ .super = true } },
-                .{ .clear_screen = {} },
-                .{ .performable = true },
-            );
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .unicode = 'a' }, .mods = .{ .super = true } },
-                .{ .select_all = {} },
-            );
-
             // Undo/redo
             try self.set.putFlags(
                 alloc,
@@ -6585,23 +6720,8 @@ pub const Keybinds = struct {
             );
             try self.set.put(
                 alloc,
-                .{ .key = .{ .unicode = 'w' }, .mods = .{ .super = true } },
-                .{ .close_surface = {} },
-            );
-            try self.set.put(
-                alloc,
                 .{ .key = .{ .unicode = 'w' }, .mods = .{ .super = true, .alt = true } },
                 .{ .close_tab = .this },
-            );
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .unicode = 'w' }, .mods = .{ .super = true, .shift = true } },
-                .{ .close_window = {} },
-            );
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .unicode = 'w' }, .mods = .{ .super = true, .shift = true, .alt = true } },
-                .{ .close_all_windows = {} },
             );
             try self.set.put(
                 alloc,
@@ -6696,50 +6816,6 @@ pub const Keybinds = struct {
                 .{ .jump_to_prompt = 1 },
             );
 
-            // Alternate keybind, common to Mac programs
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .unicode = 'f' }, .mods = .{ .super = true, .ctrl = true } },
-                .{ .toggle_fullscreen = {} },
-            );
-
-            // Selection clipboard paste, matches Terminal.app
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .unicode = 'v' }, .mods = .{ .super = true, .shift = true } },
-                .{ .paste_from_selection = {} },
-            );
-
-            // "Natural text editing" keybinds. This forces these keys to go back
-            // to legacy encoding (not fixterms). It seems macOS users more than
-            // others are used to these keys so we set them as defaults. If
-            // people want to get back to the fixterm encoding they can set
-            // the keybinds to `unbind`.
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .physical = .arrow_right }, .mods = .{ .super = true } },
-                .{ .text = "\\x05" },
-            );
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .physical = .arrow_left }, .mods = .{ .super = true } },
-                .{ .text = "\\x01" },
-            );
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .physical = .backspace }, .mods = .{ .super = true } },
-                .{ .text = "\\x15" },
-            );
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .physical = .arrow_left }, .mods = .{ .alt = true } },
-                .{ .esc = "b" },
-            );
-            try self.set.put(
-                alloc,
-                .{ .key = .{ .physical = .arrow_right }, .mods = .{ .alt = true } },
-                .{ .esc = "f" },
-            );
         }
     }
 

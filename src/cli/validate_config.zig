@@ -31,6 +31,10 @@ pub const Options = struct {
 ///   * `--config-file`: can be passed to validate a specific target config file in
 ///     a non-default location
 pub fn run(alloc: std.mem.Allocator) !u8 {
+    if (Config.compiled_wayland) {
+        std.debug.print("This build uses a compiled profile. Inspect it with +show-config.\n", .{});
+        return 2;
+    }
     var opts: Options = .{};
     defer opts.deinit();
 

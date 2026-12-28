@@ -15,7 +15,6 @@ const std = @import("std");
 const apprt = @import("apprt.zig");
 const CoreApp = @import("App.zig");
 const Config = @import("config.zig").Config;
-const cli_args = @import("cli.zig").args;
 const global = @import("global.zig");
 const input = @import("input.zig");
 const build_config = @import("build_config.zig");
@@ -177,49 +176,26 @@ pub const Engine = struct {
     }
 };
 
-/// The compiled defaults, the embedded theme and the command. Nothing is read
-/// from the user's files, so the same build and command behave the same
-/// everywhere. Every value goes through the argument parser because the config
-/// rebuilds itself by replaying arguments.
 pub fn hostConfig(gpa: std.mem.Allocator, opts: *const Options) !Config {
-    var config = try Config.default(gpa);
+    const command = if (opts.argc == 0) &.{} else opts.argv.?[0..opts.argc];
+    var config = try Config.personal(gpa, command);
     errdefer config.deinit();
 
-    var theme: std.Io.Reader = .fixed(@embedFile("personal_theme"));
-    var theme_lines: cli_args.LineIterator = .init(&theme);
-    try config.loadIter(gpa, &theme_lines);
-
-    var args: std.ArrayList([]const u8) = .empty;
-    defer args.deinit(gpa);
-    try args.appendSlice(gpa, &.{
-        "--shell-integration=none",
-        // The host decides when to close.
-        "--wait-after-command=true",
-        // A host that collects frames owns their pacing, and expects the
-        // colors programs asked for rather than their Display P3 values.
-        if (opts.native_layer) "--window-vsync=true" else "--window-vsync=false",
-        if (opts.native_layer) "--window-colorspace=srgb" else "--window-colorspace=display-p3",
-        if (opts.crt_effect) "--crt-effect=true" else "--crt-effect=false",
-        switch (opts.shader_animation) {
-            0 => "--custom-shader-animation=false",
-            1 => "--custom-shader-animation=true",
-            2 => "--custom-shader-animation=always",
-            else => return error.InvalidAnimation,
-        },
-    });
-    const terminfo: ?[]const u8 = if (opts.terminfo) |dir|
-        try std.fmt.allocPrint(gpa, "--env=TERMINFO={s}", .{dir})
-    else
-        null;
-    defer if (terminfo) |arg| gpa.free(arg);
-    if (terminfo) |arg| try args.appendSlice(gpa, &.{ "--env=TERM=xterm-ghostty", arg });
-    if (opts.argc > 0) {
-        try args.append(gpa, "-e");
-        for (opts.argv.?[0..opts.argc]) |arg| try args.append(gpa, std.mem.span(arg));
+    config.@"wait-after-command" = true;
+    config.@"window-vsync" = opts.native_layer;
+    config.@"window-colorspace" = if (opts.native_layer) .srgb else .@"display-p3";
+    config.@"crt-effect" = opts.crt_effect;
+    config.@"custom-shader-animation" = switch (opts.shader_animation) {
+        0 => .false,
+        1 => .true,
+        2 => .always,
+        else => return error.InvalidAnimation,
+    };
+    if (opts.terminfo) |dir| {
+        const arena = config._arena.?.allocator();
+        try config.env.map.put(arena, "TERM", "xterm-ghostty");
+        try config.env.map.put(arena, "TERMINFO", try arena.dupeSentinel(u8, std.mem.span(dir), 0));
     }
-    var iter = cli_args.sliceIterator(args.items);
-    try config.loadIter(gpa, &iter);
-
     try config.finalize();
     if (!config._diagnostics.empty()) {
         for (config._diagnostics.items()) |diag| log.err("config {s}: {s}", .{ diag.key, diag.message });
