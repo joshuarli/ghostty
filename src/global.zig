@@ -5,7 +5,6 @@ const build_options = @import("build_options");
 const cli = @import("cli.zig");
 const internal_os = @import("os/main.zig");
 const glslang = if (build_options.shader_compilers) @import("glslang") else struct {};
-const harfbuzz = @import("harfbuzz");
 const renderer = @import("renderer.zig");
 const apprt = @import("apprt.zig");
 const assert = @import("quirks.zig").inlineAssert;
@@ -155,9 +154,6 @@ pub fn init(opts: InitOpts) !void {
     std.log.info("ghostty build optimize={s}", .{build_config.mode_string});
     std.log.info("runtime={}", .{build_config.app_runtime});
     std.log.info("font_backend={}", .{build_config.font_backend});
-    if (comptime build_config.font_backend == .freetype) {
-        std.log.info("dependency harfbuzz={s}", .{harfbuzz.versionString()});
-    }
     std.log.info("renderer={}", .{renderer.Renderer});
     std.log.info("libxev default backend={t}", .{xev.backend});
 

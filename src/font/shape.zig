@@ -5,7 +5,7 @@ const feature = @import("shaper/feature.zig");
 const configpkg = @import("../config.zig");
 const terminal = @import("../terminal/main.zig");
 const SharedGrid = @import("main.zig").SharedGrid;
-pub const harfbuzz = @import("shaper/harfbuzz.zig");
+pub const glasstty = @import("shaper/glasstty.zig");
 pub const coretext = @import("shaper/coretext.zig");
 pub const Cache = @import("shaper/Cache.zig");
 pub const TextRun = run.TextRun;
@@ -16,7 +16,7 @@ pub const default_features = feature.default_features;
 
 /// Shaper implementation for our compile options.
 pub const Shaper = switch (options.backend) {
-    .freetype => harfbuzz.Shaper,
+    .embedded => glasstty.Shaper,
     .coretext => coretext.Shaper,
 };
 

@@ -143,7 +143,6 @@ fn collection(
     const load_options: Collection.LoadOptions = .{
         .library = self.font_lib,
         .size = size,
-        .freetype_load_flags = key.freetype_load_flags,
     };
 
     var c = Collection.init();
@@ -238,7 +237,6 @@ pub const DerivedConfig = struct {
     @"adjust-cursor-height": ?Metrics.Modifier,
     @"adjust-box-thickness": ?Metrics.Modifier,
     @"adjust-icon-height": ?Metrics.Modifier,
-    @"freetype-load-flags": font.face.FreetypeLoadFlags,
 
     /// Initialize a DerivedConfig. The config should be either a
     /// config.Config or another DerivedConfig to copy from.
@@ -258,7 +256,6 @@ pub const DerivedConfig = struct {
             .@"adjust-cursor-height" = config.@"adjust-cursor-height",
             .@"adjust-box-thickness" = config.@"adjust-box-thickness",
             .@"adjust-icon-height" = config.@"adjust-icon-height",
-            .@"freetype-load-flags" = if (font.face.FreetypeLoadFlags != void) config.@"freetype-load-flags" else {},
         };
     }
 };
@@ -274,10 +271,6 @@ pub const Key = struct {
     /// directly but it is used as part of the hash for the
     /// font grid.
     font_size: DesiredSize = .{ .points = 12 },
-
-    /// The freetype load flags configuration, only non-void if the
-    /// freetype backend is enabled.
-    freetype_load_flags: font.face.FreetypeLoadFlags = font.face.freetype_load_flags_default,
 
     pub fn init(
         alloc_gpa: Allocator,
@@ -311,10 +304,6 @@ pub const Key = struct {
             .arena = arena,
             .metric_modifiers = metric_modifiers,
             .font_size = font_size,
-            .freetype_load_flags = if (font.face.FreetypeLoadFlags != void)
-                config.@"freetype-load-flags"
-            else
-                font.face.freetype_load_flags_default,
         };
     }
 
@@ -329,7 +318,6 @@ pub const Key = struct {
         autoHash(hasher, self.font_size.xdpi);
         autoHash(hasher, self.font_size.ydpi);
         autoHash(hasher, self.metric_modifiers.count());
-        autoHash(hasher, self.freetype_load_flags);
         if (self.metric_modifiers.count() > 0) {
             inline for (@typeInfo(Metrics.Key).@"enum".field_names) |field| {
                 const key = @field(Metrics.Key, field);

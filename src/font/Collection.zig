@@ -582,7 +582,7 @@ pub fn updateMetrics(self: *Collection) UpdateMetricsError!void {
 /// the collection is copied around by value and pointers aren't stable.
 const StyleArray = std.EnumArray(Style, SegmentedList(EntryOrAlias, 0));
 
-/// The size and rasterizer options shared by the faces of a collection.
+/// The options shared by the faces of a collection.
 pub const LoadOptions = struct {
     /// The library to use for loading faces. This is not owned by
     /// the collection and can be used by multiple collections. When
@@ -592,12 +592,6 @@ pub const LoadOptions = struct {
     /// The desired font size for all loaded faces.
     size: DesiredSize = .{ .points = 12 },
 
-    /// Freetype Load Flags to use when loading glyphs. This is a list of
-    /// bitfield constants that controls operations to perform during glyph
-    /// loading. Only a subset is exposed for configuration, for the whole set
-    /// of flags see `pkg.freetype.face.LoadFlags`.
-    freetype_load_flags: font.face.FreetypeLoadFlags = font.face.freetype_load_flags_default,
-
     pub fn deinit(self: *LoadOptions, alloc: Allocator) void {
         _ = self;
         _ = alloc;
@@ -605,10 +599,7 @@ pub const LoadOptions = struct {
 
     /// The options to use for loading faces.
     pub fn faceOptions(self: *const LoadOptions) font.face.Options {
-        return .{
-            .size = self.size,
-            .freetype_load_flags = self.freetype_load_flags,
-        };
+        return .{ .size = self.size };
     }
 };
 
@@ -790,7 +781,7 @@ test "add full" {
 
     const testing = std.testing;
     const alloc = testing.allocator;
-    const testFont = font.embedded.regular;
+    const testFont = font.embedded.glasstty_soft;
 
     var lib = try Library.init(alloc);
     defer lib.deinit();
@@ -831,7 +822,7 @@ test "add full" {
 test getFace {
     const testing = std.testing;
     const alloc = testing.allocator;
-    const testFont = font.embedded.regular;
+    const testFont = font.embedded.glasstty_soft;
 
     var lib = try Library.init(alloc);
     defer lib.deinit();
@@ -859,7 +850,7 @@ test getFace {
 test getIndex {
     const testing = std.testing;
     const alloc = testing.allocator;
-    const testFont = font.embedded.regular;
+    const testFont = font.embedded.glasstty_soft;
 
     var lib = try Library.init(alloc);
     defer lib.deinit();
@@ -894,7 +885,7 @@ test getIndex {
 test completeStyles {
     const testing = std.testing;
     const alloc = testing.allocator;
-    const testFont = font.embedded.regular;
+    const testFont = font.embedded.glasstty_soft;
 
     var lib = try Library.init(alloc);
     defer lib.deinit();
@@ -925,7 +916,7 @@ test completeStyles {
 test setSize {
     const testing = std.testing;
     const alloc = testing.allocator;
-    const testFont = font.embedded.regular;
+    const testFont = font.embedded.glasstty_soft;
 
     var lib = try Library.init(alloc);
     defer lib.deinit();
@@ -952,7 +943,7 @@ test setSize {
 test hasCodepoint {
     const testing = std.testing;
     const alloc = testing.allocator;
-    const testFont = font.embedded.regular;
+    const testFont = font.embedded.glasstty_soft;
 
     var lib = try Library.init(alloc);
     defer lib.deinit();
@@ -975,37 +966,10 @@ test hasCodepoint {
     try testing.expect(!c.hasCodepoint(idx, '🥸', .{ .any = {} }));
 }
 
-test "hasCodepoint emoji default graphical" {
-    // CoreText doesn't support Noto's format.
-    if (options.backend != .freetype) return error.SkipZigTest;
-
-    const testing = std.testing;
-    const alloc = testing.allocator;
-    const testEmoji = font.embedded.emoji;
-
-    var lib = try Library.init(alloc);
-    defer lib.deinit();
-
-    var c = init();
-    defer c.deinit(alloc);
-    c.load_options = .{ .library = lib };
-
-    const idx = try c.add(alloc, try .init(
-        lib,
-        testEmoji,
-        .{ .size = .{ .points = 12, .xdpi = 96, .ydpi = 96 } },
-    ), .{
-        .style = .regular,
-        .fallback = false,
-        .size_adjustment = .none,
-    });
-
-    try testing.expect(!c.hasCodepoint(idx, 'A', .{ .any = {} }));
-    try testing.expect(c.hasCodepoint(idx, '🥸', .{ .any = {} }));
-    // TODO(fontmem): test explicit/implicit
-}
-
 test "metrics" {
+    // The embedded backend has only one font.
+    if (options.backend != .coretext) return error.SkipZigTest;
+
     const testing = std.testing;
     const alloc = testing.allocator;
     const testFont = font.embedded.inconsolata;
@@ -1088,6 +1052,9 @@ test "metrics" {
 
 // TODO: Also test CJK fallback sizing, we don't currently have a CJK test font.
 test "adjusted sizes" {
+    // The embedded backend has only one font.
+    if (options.backend != .coretext) return error.SkipZigTest;
+
     const testing = std.testing;
     const alloc = testing.allocator;
     const testFont = font.embedded.inconsolata;
@@ -1213,13 +1180,9 @@ test "adjusted sizes" {
 }
 
 test "face metrics" {
-    try expectFaceMetrics(font.face.freetype_load_flags_default);
-    if (options.backend == .freetype) {
-        try expectFaceMetrics(.{ .light = false });
-    }
-}
+    // The embedded backend has only one font.
+    if (options.backend != .coretext) return error.SkipZigTest;
 
-fn expectFaceMetrics(flags: font.face.FreetypeLoadFlags) !void {
     const testing = std.testing;
     const alloc = testing.allocator;
     const narrowFont = font.embedded.cozette;
@@ -1231,12 +1194,12 @@ fn expectFaceMetrics(flags: font.face.FreetypeLoadFlags) !void {
     var c = init();
     defer c.deinit(alloc);
     const size: DesiredSize = .{ .points = 12, .xdpi = 96, .ydpi = 96 };
-    c.load_options = .{ .library = lib, .size = size, .freetype_load_flags = flags };
+    c.load_options = .{ .library = lib, .size = size };
 
     const narrowIndex = try c.add(alloc, try .init(
         lib,
         narrowFont,
-        .{ .size = size, .freetype_load_flags = flags },
+        .{ .size = size },
     ), .{
         .style = .regular,
         .fallback = false,
@@ -1245,7 +1208,7 @@ fn expectFaceMetrics(flags: font.face.FreetypeLoadFlags) !void {
     const wideIndex = try c.add(alloc, try .init(
         lib,
         wideFont,
-        .{ .size = size, .freetype_load_flags = flags },
+        .{ .size = size },
     ), .{
         .style = .regular,
         .fallback = false,
@@ -1255,11 +1218,10 @@ fn expectFaceMetrics(flags: font.face.FreetypeLoadFlags) !void {
     const narrowMetrics: font.Metrics.FaceMetrics = (try c.getFace(narrowIndex)).getMetrics();
     const wideMetrics: font.Metrics.FaceMetrics = (try c.getFace(wideIndex)).getMetrics();
 
-    // Verify provided/measured metrics. Measured
-    // values are backend-dependent due to hinting.
+    // Verify provided/measured metrics.
     const narrowMetricsExpected = font.Metrics.FaceMetrics{
         .px_per_em = 16.0,
-        .cell_width = if (options.backend != .freetype) 7.3828125 else if (flags.light) 7.0 else 8.0,
+        .cell_width = 7.3828125,
         .ascent = 12.3046875,
         .descent = -3.6953125,
         .line_gap = 0.0,
@@ -1269,11 +1231,11 @@ fn expectFaceMetrics(flags: font.face.FreetypeLoadFlags) !void {
         .strikethrough_thickness = 1.234375,
         .cap_height = 9.84375,
         .ex_height = 7.3828125,
-        .ascii_height = if (options.backend == .freetype) 18.0625 else 16.0,
+        .ascii_height = 16.0,
     };
     const wideMetricsExpected = font.Metrics.FaceMetrics{
         .px_per_em = 16.0,
-        .cell_width = if (options.backend == .freetype) 10.0 else 9.6,
+        .cell_width = 9.6,
         .ascent = 14.72,
         .descent = -3.52,
         .line_gap = 1.6,
@@ -1283,7 +1245,7 @@ fn expectFaceMetrics(flags: font.face.FreetypeLoadFlags) !void {
         .strikethrough_thickness = 0.8,
         .cap_height = 11.36,
         .ex_height = 8.48,
-        .ascii_height = if (options.backend != .freetype) 15.472000000000001 else if (flags.light) 15.5 else 16.0,
+        .ascii_height = 15.472000000000001,
     };
 
     inline for (

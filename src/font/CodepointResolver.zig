@@ -136,8 +136,7 @@ pub fn getPresentation(
 /// IMPORTANT: this renders by /glyph index/ and not by /codepoint/. The caller
 /// is expected to translate codepoints to glyph indexes in some way. The most
 /// trivial way to do this is to get the Face and call glyphIndex. If you're
-/// doing text shaping, the text shaping library (i.e. HarfBuzz) will automatically
-/// determine glyph indexes for a text run.
+/// doing text shaping, the shaper determines the glyph indexes for a text run.
 pub fn renderGlyph(
     self: *CodepointResolver,
     alloc: Allocator,
@@ -161,6 +160,9 @@ pub fn renderGlyph(
 }
 
 test getIndex {
+    // The embedded backend has only one font.
+    if (font.options.backend != .coretext) return error.SkipZigTest;
+
     const testing = std.testing;
     const alloc = testing.allocator;
     const testFont = font.embedded.regular;

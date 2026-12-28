@@ -216,52 +216,6 @@ pub fn add(
         .optimize = optimize,
     });
 
-    const freetype = self.config.font_backend == .freetype;
-    _ = b.systemIntegrationOption("freetype", .{}); // Shows it in help
-    if (freetype) if (b.lazyDependency("freetype", .{
-        .target = target,
-        .optimize = optimize,
-    })) |freetype_dep| {
-        step.root_module.addImport(
-            "freetype",
-            freetype_dep.module("freetype"),
-        );
-
-        if (b.systemIntegrationOption("freetype", .{})) {
-            step.root_module.linkSystemLibrary("freetype2", dynamic_link_opts);
-        } else {
-            step.root_module.linkLibrary(freetype_dep.artifact("freetype"));
-            try static_libs.append(
-                b.allocator,
-                freetype_dep.artifact("freetype").getEmittedBin(),
-            );
-        }
-    };
-
-    // Harfbuzz
-    _ = b.systemIntegrationOption("harfbuzz", .{}); // Shows it in help
-    if (freetype) {
-        if (b.lazyDependency("harfbuzz", .{
-            .target = target,
-            .optimize = optimize,
-            .@"enable-freetype" = true,
-        })) |harfbuzz_dep| {
-            step.root_module.addImport(
-                "harfbuzz",
-                harfbuzz_dep.module("harfbuzz"),
-            );
-            if (b.systemIntegrationOption("harfbuzz", .{})) {
-                step.root_module.linkSystemLibrary("harfbuzz", dynamic_link_opts);
-            } else {
-                step.root_module.linkLibrary(harfbuzz_dep.artifact("harfbuzz"));
-                try static_libs.append(
-                    b.allocator,
-                    harfbuzz_dep.artifact("harfbuzz").getEmittedBin(),
-                );
-            }
-        }
-    }
-
     const shader_compilers = step.kind == .@"test" or self.config.shaderCompilers();
 
     // Glslang

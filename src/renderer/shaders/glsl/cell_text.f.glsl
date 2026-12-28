@@ -79,10 +79,7 @@ void main() {
         {
             vec4 color = texture(atlas_color, in_data.tex_coord);
 
-            // `src/font/face/freetype.zig` has a `renderGlyph()` that requests
-            // sRGB with premultiplied alpha.
-            // This is the FT_PIXEL_MODE_BGRA representation documented at
-            // https://freetype.org/freetype2/docs/reference/ft2-basic_types.html#ft_pixel_mode
+            // The atlas is sRGB with premultiplied alpha.
             // To linearly blend, we need to decode this to premultiplied linear RGB
             if (use_linear_blending && color.a > 0.0) {
                 color.rgb /= color.a;

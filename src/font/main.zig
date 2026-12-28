@@ -51,4 +51,5 @@ pub const sprite_index = Collection.Index.initSpecial(.sprite);
 test {
     @import("std").testing.refAllDecls(@This());
     _ = @import("personal_font_test.zig");
+    _ = @import("glasstty.zig");
 }

@@ -1,7 +1,7 @@
 //! Pins what the embedded personal font draws: cell metrics, glyph bitmaps
 //! and their placement at several sizes and scales.
 //!
-//! FreeType is built from pinned source, so its bitmaps are pinned here.
+//! The embedded backend's bitmaps are pinned. FreeType drew the same ones.
 //! CoreText belongs to the operating system and may change its rasterizer, so
 //! only metrics and coverage are pinned for it.
 const std = @import("std");
@@ -48,7 +48,7 @@ const Pin = struct {
 };
 
 /// Taken while the font was still loaded through system font discovery.
-const freetype_pins = [sizes.len]Pin{
+const embedded_pins = [sizes.len]Pin{
     .{ .cell = .{ 6, 12, 3 }, .glyphs = .init(.{ .regular = 0x05941ea735739922, .bold = 0x4ed3a13ddd4c26ef, .italic = 0xf41f5f5efaefc699, .bold_italic = 0xf95ab6b469c030d6 }) },
     .{ .cell = .{ 9, 18, 3 }, .glyphs = .init(.{ .regular = 0x6e29cce2f9d6bbd8, .bold = 0x4f2ff86e42a2d969, .italic = 0xb2dac0ee91607b20, .bold_italic = 0x023d8668ee3b6a73 }) },
     .{ .cell = .{ 17, 36, 7 }, .glyphs = .init(.{ .regular = 0x4b940a201ea265e2, .bold = 0xfe534508232eef86, .italic = 0x61724a316956161d, .bold_italic = 0x5018e8d0a0440208 }) },
@@ -65,7 +65,7 @@ test "personal font glyphs" {
     defer config.deinit();
     const derived = font.SharedGridSet.DerivedConfig.init(&config);
 
-    for (sizes, freetype_pins) |size, pin| {
+    for (sizes, embedded_pins) |size, pin| {
         const key, const grid = try set.ref(&derived, size);
         defer set.deref(key);
 
@@ -76,7 +76,7 @@ test "personal font glyphs" {
         });
         for (std.enums.values(font.Style)) |style| {
             const actual = try digest(grid, style);
-            if (font.options.backend == .freetype) {
+            if (font.options.backend == .embedded) {
                 try testing.expectEqual(pin.glyphs.get(style), actual);
             }
         }

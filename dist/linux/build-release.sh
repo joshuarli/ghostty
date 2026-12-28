@@ -10,8 +10,7 @@ artifact=$2
 # to read, and the build would then report revision 0000000.
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
 
-zig build -Dapp-runtime=wayland -Doptimize=ReleaseFast -Dstrip=true \
-    -Dcpu=baseline -fsys=freetype -fsys=harfbuzz
+zig build -Dapp-runtime=wayland -Doptimize=ReleaseFast -Dstrip=true -Dcpu=baseline
 
 bin=zig-out/bin/ghostty
 info=$(file "$bin")
@@ -23,10 +22,7 @@ dynamic=$(readelf -d "$bin")
 printf '%s\n' "$dynamic"
 needed=$(printf '%s\n' "$dynamic" | awk '/\(NEEDED\)/ { print $NF }')
 test "$(printf '%s\n' "$needed" | wc -l)" -le 8
-for soname in libfreetype.so.6 libharfbuzz.so.0; do
-    case $needed in *"[$soname]"*) ;; *) echo "missing NEEDED $soname" >&2; exit 1 ;; esac
-done
-forbidden=$(printf '%s\n' "$needed" | awk 'tolower($0) ~ /rust_fontconfig|libfontconfig|gcc_s|gtk|adwaita|glib|x11|libgl\.|libc\.so\.6/')
+forbidden=$(printf '%s\n' "$needed" | awk 'tolower($0) ~ /fontconfig|freetype|harfbuzz|gcc_s|gtk|adwaita|glib|x11|libgl\.|libc\.so\.6/')
 test -z "$forbidden" || { echo "forbidden NEEDED: $forbidden" >&2; exit 1; }
 case $dynamic in *"(RPATH)"* | *"(RUNPATH)"*) echo "binary sets a library search path" >&2; exit 1 ;; esac
 # Baseline CPU only: a native-CPU build (SVE2 on Neoverse N2 runners) dies

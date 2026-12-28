@@ -1,51 +1,13 @@
-//! A library represents the shared state that the underlying font
-//! library implementation(s) require per-process.
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const options = @import("main.zig").options;
-const freetype = @import("freetype");
-const font = @import("main.zig");
 
-/// Library implementation for the compile options.
-pub const Library = switch (options.backend) {
-    // Freetype requires a state library
-    .freetype => FreetypeLibrary,
-    .coretext => NoopLibrary,
-};
-
-pub const FreetypeLibrary = struct {
-    lib: freetype.Library,
-
-    alloc: Allocator,
-
-    /// Mutex to be held any time the library is
-    /// being used to create or destroy a face.
-    mutex: *std.Io.Mutex,
-
-    pub const InitError = freetype.Error || Allocator.Error;
-
-    pub fn init(alloc: Allocator) InitError!Library {
-        const lib = try freetype.Library.init();
-        errdefer lib.deinit();
-
-        const mutex = try alloc.create(std.Io.Mutex);
-        mutex.* = .init;
-
-        return Library{ .lib = lib, .alloc = alloc, .mutex = mutex };
-    }
-
-    pub fn deinit(self: *Library) void {
-        self.alloc.destroy(self.mutex);
-        self.lib.deinit();
-    }
-};
-
-pub const NoopLibrary = struct {
+/// The state that faces share. Neither font backend needs any.
+pub const Library = struct {
     pub const InitError = error{};
 
     pub fn init(alloc: Allocator) InitError!Library {
         _ = alloc;
-        return Library{};
+        return .{};
     }
 
     pub fn deinit(self: *Library) void {

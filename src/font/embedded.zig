@@ -21,8 +21,7 @@ pub const bold = @embedFile("jetbrains_mono_bold");
 pub const italic = @embedFile("jetbrains_mono_italic");
 pub const bold_italic = @embedFile("jetbrains_mono_bold_italic");
 
-/// Emoji fonts
-pub const emoji = @embedFile("res/NotoColorEmoji.ttf");
+/// Emoji font
 pub const emoji_text = @embedFile("res/NotoEmoji-Regular.ttf");
 
 // Fonts below are ONLY used for testing.

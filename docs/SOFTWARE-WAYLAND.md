@@ -44,14 +44,13 @@ file zig-out/bin/ghostty
 
 The static build compiles the pinned Wayland client sources because Alpine's
 `wayland-static` archive contains GCC LTO objects that lld cannot consume. It
-links `libxkbcommon.a` and `libffi.a` for the same musl target. FreeType,
-HarfBuzz, and the terminal core are already linked from source.
+links `libxkbcommon.a` and `libffi.a` for the same musl target.
 
 ## Renderer Boundary
 
 `-Drenderer=software` selects `src/renderer/Software.zig` through the existing
 `GenericRenderer` interface. The terminal parser, screen and scrollback, PTY,
-configuration, keyboard encoding, embedded font, HarfBuzz shaping, glyph
+configuration, keyboard encoding, embedded font, shaping, glyph
 atlases, Kitty image decoding, overlays, and search state remain the existing
 Ghostty implementations.
 

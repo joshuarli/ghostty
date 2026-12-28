@@ -22,7 +22,7 @@ xcframework_target: XCFrameworkTarget = .universal,
 /// Comptime interfaces
 app_runtime: ApprtRuntime = .none,
 renderer: RendererBackend = .opengl,
-font_backend: FontBackend = .freetype,
+font_backend: FontBackend = .embedded,
 
 /// Feature flags
 simd: bool = true,
@@ -450,19 +450,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     // show up properly in `--help`.
 
     {
-        for ([_][]const u8{
-            "freetype",
-            "harfbuzz",
-        }) |dep| {
-            _ = b.systemIntegrationOption(dep, .{
-                // On macOS we don't want to use system libraries
-                // because we generally want a fat binary. This can
-                // be overridden with the `-fsys` flag. Otherwise use
-                // whatever the default is via the system package mode.
-                .default = if (target.result.os.tag.isDarwin()) false else null,
-            });
-        }
-
         // These default to false because they're rarely available as
         // system packages so we usually want to statically link them.
         for (&[_][]const u8{
@@ -536,7 +523,7 @@ pub fn addPatchElf(self: *const Config, artifact: *std.Build.Step.Compile, step:
 ///
 ///     /nix/store/...-glibc/lib/ld-linux-x86-64.so.2 \
 ///         --inhibit-rpath "" \
-///         --library-path /nix/store/...-glibc/lib:/nix/store/...-freetype/lib:... \
+///         --library-path /nix/store/...-glibc/lib:... \
 ///         ghostty-test
 ///
 /// Zig records every library directory it searched as the binary's

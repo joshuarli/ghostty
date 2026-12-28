@@ -4,4 +4,4 @@
 # (buildlib setup), not from apk.
 set -eu
 apk add --no-cache bash xz file binutils clang make pkgconfig tar zstd curl \
-    wayland-dev libxkbcommon-dev mesa-egl mesa-dev libseat-dev ncurses freetype-dev harfbuzz-dev
+    wayland-dev libxkbcommon-dev mesa-egl mesa-dev libseat-dev ncurses

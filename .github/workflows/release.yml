@@ -240,7 +240,7 @@ jobs:
               --prerelease \
               --target "$GITHUB_SHA" \
               --title "$RELEASE_TAG" \
-              --notes "Ad-hoc signed macOS arm64 build and musl Laputa Wayland builds (x86_64, aarch64) and a fully static x86_64 software-rendered Wayland build of Ghostty Custom at commit $GITHUB_SHA. macOS is not notarized; not an official Ghostty release. Open the .dmg, drag to Applications, then right-click > Open once. The Linux GPU tarballs require shared FreeType, HarfBuzz, libEGL, libwayland-client and libxkbcommon; the software tarball is fully static. Run them under any Wayland compositor."
+              --notes "Ad-hoc signed macOS arm64 build and musl Laputa Wayland builds (x86_64, aarch64) and a fully static x86_64 software-rendered Wayland build of Ghostty Custom at commit $GITHUB_SHA. macOS is not notarized; not an official Ghostty release. Open the .dmg, drag to Applications, then right-click > Open once. The Linux GPU tarballs require shared libEGL, libwayland-client and libxkbcommon; the software tarball is fully static. Run them under any Wayland compositor."
           fi
 
       - name: Publish versioned release
@@ -257,7 +257,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "${{ inputs.release_tag }}" \
-              --notes "Ad-hoc signed macOS arm64 build and musl Laputa Wayland builds (x86_64, aarch64) and a fully static x86_64 software-rendered Wayland build of Ghostty Custom at commit $GITHUB_SHA. macOS is not notarized; not an official Ghostty release. Open the .dmg, drag to Applications, then right-click > Open once. The Linux GPU tarballs require shared FreeType, HarfBuzz, libEGL, libwayland-client and libxkbcommon; the software tarball is fully static. Run them under any Wayland compositor."
+              --notes "Ad-hoc signed macOS arm64 build and musl Laputa Wayland builds (x86_64, aarch64) and a fully static x86_64 software-rendered Wayland build of Ghostty Custom at commit $GITHUB_SHA. macOS is not notarized; not an official Ghostty release. Open the .dmg, drag to Applications, then right-click > Open once. The Linux GPU tarballs require shared libEGL, libwayland-client and libxkbcommon; the software tarball is fully static. Run them under any Wayland compositor."
           fi
 
   qualify:

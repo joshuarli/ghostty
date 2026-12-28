@@ -65,8 +65,6 @@
             .lazy = true,
         },
         // C libs
-        .freetype = .{ .path = "./pkg/freetype", .lazy = true },
-        .harfbuzz = .{ .path = "./pkg/harfbuzz", .lazy = true },
         .highway = .{ .path = "./pkg/highway", .lazy = true },
         .macos = .{ .path = "./pkg/macos", .lazy = true },
         .opengl = .{ .path = "./pkg/opengl", .lazy = true },

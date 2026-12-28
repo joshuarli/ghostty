@@ -15,10 +15,6 @@ const Terminal = terminalpkg.Terminal;
 
 const log = std.log.scoped(.@"shaper-rows-bench");
 
-/// Latin first, then an Arabic-script face, so RTL input is shaped by a
-/// real font instead of a fallback.
-const faces = [_][:0]const u8{ font.embedded.inconsolata, font.embedded.arabic };
-
 alloc: Allocator,
 opts: Options,
 lib: font.Library,
@@ -58,17 +54,15 @@ pub fn create(
 
     var c = font.Collection.init();
     c.load_options = .{ .library = lib };
-    for (faces) |face| {
-        _ = try c.add(alloc, try .init(
-            lib,
-            face,
-            .{ .size = .{ .points = 12 } },
-        ), .{
-            .style = .regular,
-            .fallback = false,
-            .size_adjustment = .none,
-        });
-    }
+    _ = try c.add(alloc, try .init(
+        lib,
+        font.embedded.glasstty_soft,
+        .{ .size = .{ .points = 12 } },
+    ), .{
+        .style = .regular,
+        .fallback = false,
+        .size_adjustment = .none,
+    });
 
     const grid = try alloc.create(font.SharedGrid);
     errdefer alloc.destroy(grid);

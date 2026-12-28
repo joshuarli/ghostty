@@ -1,13 +1,12 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const options = @import("main.zig").options;
-const config = @import("../config.zig");
-const freetype = @import("face/freetype.zig");
+const glasstty = @import("face/glasstty.zig");
 const coretext = @import("face/coretext.zig");
 
 /// Face implementation for the compile options.
 pub const Face = switch (options.backend) {
-    .freetype => freetype.Face,
+    .embedded => glasstty.Face,
     .coretext => coretext.Face,
 };
 
@@ -16,18 +15,9 @@ pub const Face = switch (options.backend) {
 /// using whatever platform method you can.
 pub const default_dpi = if (builtin.target.os.tag == .macos) 72 else 96;
 
-/// These are the flags to customize how freetype loads fonts. This is
-/// only non-void if the freetype backend is enabled.
-pub const FreetypeLoadFlags = if (options.backend == .freetype)
-    config.FreetypeLoadFlags
-else
-    void;
-pub const freetype_load_flags_default: FreetypeLoadFlags = if (FreetypeLoadFlags != void) .{} else {};
-
 /// Options for initializing a font face.
 pub const Options = struct {
     size: DesiredSize,
-    freetype_load_flags: FreetypeLoadFlags = freetype_load_flags_default,
 };
 
 /// The desired size for loading a font.
