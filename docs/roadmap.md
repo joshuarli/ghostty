@@ -29,11 +29,13 @@ This is the single plan for this repository: all current and future work, and th
 
 Checked on the branch: at `fbc185cc90` or in the tree committed as it, macOS `zig build test -Demit-macos-app=false` passed 4478 tests with 12 skips, and with `-Dfont-backend=embedded` 4434 with 16 skips. The new font code matched the old FreeType and HarfBuzz path in 398,544 rendered glyphs and 780,000 shaping runs on Linux. Alpine aarch64 last passed in full at `dce5477313`, before the font change: 4497 tests, 21 skips, and the OpenGL ReleaseFast build.
 
-**Not proven on the head:** the full Alpine suite with the OpenGL build, and `zig build test` with the macOS app and Xcode tests. Both were running when the host had to restart and were stopped without a result. Run both again.
+At `107e3b3cd3`, `zig build test` with the macOS app and Xcode tests passed: 4478 tests, 12 skips. Only this file has changed since.
+
+**Not proven on the head:** the OpenGL ReleaseFast build in Alpine and the engine build (`-Dapp-runtime=host`). Both were stopped for a host restart. The Linux suite runs in CI on both architectures; read its result with `gh run list --branch work/no-c`.
 
 Next, in order:
 
-1. Land `work/no-c`. It has main merged in, so it fast-forwards. A ruleset now refuses any commit on main whose `gate` check has not passed: push the branch, run `gh workflow run ci.yml --ref BRANCH`, and push to main once `gate` is green. Nobody can bypass it. First get the checks named above to pass on its head. The engine build and the release scripts in `dist/linux` have not run on it either. Then update the stale lines here that name FreeType, HarfBuzz and `src/sound/control.c`, and the packages for the OpenGL profile, which no longer include `fontconfig-dev` or `freetype-dev`.
+1. Land `work/no-c`. It has main merged in, so it fast-forwards. A ruleset now refuses any commit on main whose `gate` check has not passed: push the branch, run `gh workflow run ci.yml --ref BRANCH`, and push to main once `gate` is green. Nobody can bypass it. First get the checks named above to pass on its head. The release scripts in `dist/linux` have not run on it either. Then update the stale lines here that name FreeType, HarfBuzz and `src/sound/control.c`, and the packages for the OpenGL profile, which no longer include `fontconfig-dev` or `freetype-dev`.
 2. Move XTTY's `engine.lock` by pull request there, after `make engine test` on macOS and `scripts/test-linux.sh` and `scripts/qualify.sh` on both Linux architectures.
 3. Continue XT6. C and C++ left after the branch: glslang and SPIRV-Cross for runtime GLSL in standalone macOS Ghostty, simdutf, Highway and `src/simd/*.cpp` in standalone builds, libwayland-client and xkbcommon in the native Linux frontend, glad for OpenGL, and two shims in `pkg/macos`.
 4. Wave 3 as in **Sequence**: DB2, DB5F and the rest of DB5G. DB5I waits for Linux hardware. Then DB6 and DB7, with a 24-hour soak for each release target.
