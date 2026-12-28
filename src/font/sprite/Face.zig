@@ -15,7 +15,7 @@ const Face = @This();
 const std = @import("std");
 const assert = @import("../../quirks.zig").inlineAssert;
 const Allocator = std.mem.Allocator;
-const wuffs = @import("wuffs");
+const png = @import("../../image/main.zig").png;
 const z2d = @import("z2d");
 const font = @import("../main.zig");
 const Sprite = font.sprite.Sprite;
@@ -331,10 +331,10 @@ fn testDiffAtlas(
     defer alloc.free(test_path);
     try std.Io.Dir.copyFileAbsolute(path, test_path, std.testing.io, .{});
 
-    // Use wuffs to decode the reference PNG to raw pixels.
+    // Decode the reference PNG to raw pixels.
     // These will be RGBA, so when diffing we can just compare
     // every fourth byte.
-    const ref_rgba = try wuffs.png.decode(alloc, ref_bytes);
+    const ref_rgba = try png.decode(alloc, ref_bytes);
     defer alloc.free(ref_rgba.data);
 
     assert(ref_rgba.width == atlas.getWidth());

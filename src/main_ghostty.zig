@@ -251,6 +251,7 @@ test {
     _ = @import("terminal/main.zig");
     _ = @import("terminfo/main.zig");
     _ = @import("simd/main.zig");
+    _ = @import("image/main.zig");
     _ = @import("synthetic/main.zig");
     _ = @import("unicode/main.zig");
     _ = @import("unicode/props_uucode.zig");

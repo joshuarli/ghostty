@@ -6,7 +6,7 @@
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const wuffs = @import("wuffs");
+const pixels = @import("../../image/main.zig").pixels;
 const command = @import("graphics_command.zig");
 
 /// Convert pixel data in the given format to a freshly allocated RGBA
@@ -20,22 +20,15 @@ pub fn rgbaFromFormat(
     format: command.Transmission.Format,
     data: []const u8,
 ) Allocator.Error![]u8 {
-    const result = switch (format) {
-        .rgba => return try alloc.dupe(u8, data),
-        .rgb => wuffs.swizzle.rgbToRgba(alloc, data),
-        .gray => wuffs.swizzle.gToRgba(alloc, data),
-        .gray_alpha => wuffs.swizzle.gaToRgba(alloc, data),
+    return pixels.toRgba(alloc, switch (format) {
+        .rgba => .rgba,
+        .rgb => .rgb,
+        .gray => .gray,
+        .gray_alpha => .gray_alpha,
 
         // PNG is decoded to RGBA during image loading.
         .png => unreachable,
-    };
-
-    return result catch |err| switch (err) {
-        error.OutOfMemory => error.OutOfMemory,
-        // These are fixed, supported swizzles; wuffs cannot fail to
-        // prepare them and nothing else in the conversion errors.
-        error.WuffsError, error.Overflow => unreachable,
-    };
+    }, data);
 }
 
 /// Fill an RGBA buffer with the given background color.
@@ -118,7 +111,7 @@ pub fn composeCanvasRect(
 fn composeRow(dst: []u8, src: []const u8, mode: command.CompositionMode) void {
     switch (mode) {
         .overwrite => @memcpy(dst, src),
-        .alpha_blend => wuffs.swizzle.rgbaSrcOver(dst, src),
+        .alpha_blend => pixels.compositeOver(dst, src),
     }
 }
 
@@ -214,8 +207,7 @@ test "alpha blend source-over semantics" {
     }
 
     // Blending over a transparent destination yields the source
-    // exactly, matching Kitty: wuffs passes the source through
-    // untouched when the destination is transparent.
+    // exactly, matching Kitty.
     {
         var dst = [4]u8{ 0, 0, 0, 0 };
         composeRect(&dst, 1, 1, &.{ 200, 100, 50, 128 }, 1, 1, 0, 0, .alpha_blend);

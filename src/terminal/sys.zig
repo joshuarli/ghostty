@@ -17,7 +17,7 @@ const build_options = @import("terminal_options");
 /// Protocol will work but cannot accept PNG images.
 pub var decode_png: ?DecodePngFn = png: {
     if (build_options.artifact == .lib) break :png null;
-    break :png &decodePngWuffs;
+    break :png &decodePng;
 };
 
 pub const DecodeError = Allocator.Error || error{InvalidData};
@@ -32,18 +32,14 @@ pub const Image = struct {
     data: []u8,
 };
 
-fn decodePngWuffs(
+fn decodePng(
     alloc: Allocator,
     data: []const u8,
 ) DecodeError!Image {
-    const wuffs = @import("wuffs");
-    const result = wuffs.png.decode(
-        alloc,
-        data,
-    ) catch |err| switch (err) {
-        error.WuffsError => return error.InvalidData,
-        error.OutOfMemory => return error.OutOfMemory,
-        error.Overflow => return error.InvalidData,
+    const png = @import("../image/main.zig").png;
+    const result = png.decode(alloc, data) catch |err| return switch (err) {
+        error.InvalidData, error.TooLarge => error.InvalidData,
+        error.OutOfMemory => error.OutOfMemory,
     };
 
     return .{

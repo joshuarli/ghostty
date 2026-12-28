@@ -1,7 +1,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const assert = @import("../quirks.zig").inlineAssert;
-const wuffs = @import("wuffs");
+const codec = @import("../image/main.zig");
 const terminal = @import("../terminal/main.zig");
 
 const Renderer = @import("../renderer.zig").Renderer;
@@ -470,7 +470,7 @@ pub const Image = union(enum) {
     pub const Pending = struct {
         height: u32,
         width: u32,
-        pixel_format: PixelFormat,
+        pixel_format: codec.pixels.Format,
 
         /// Data is always expected to be (width * height * bpp).
         data: [*]u8,
@@ -480,50 +480,15 @@ pub const Image = union(enum) {
         }
 
         pub fn len(self: Pending) usize {
-            return self.width * self.height * self.pixel_format.bpp();
+            return self.width * self.height * self.pixel_format.bytesPerPixel();
         }
 
-        pub const PixelFormat = enum {
-            /// 1 byte per pixel grayscale.
-            gray,
-            /// 2 bytes per pixel grayscale + alpha.
-            gray_alpha,
-            /// 3 bytes per pixel RGB.
-            rgb,
-            /// 3 bytes per pixel BGR.
-            bgr,
-            /// 4 byte per pixel RGBA.
-            rgba,
-            /// 4 byte per pixel BGRA.
-            bgra,
-
-            /// Get bytes per pixel for this format.
-            pub inline fn bpp(self: PixelFormat) usize {
-                return switch (self) {
-                    .gray => 1,
-                    .gray_alpha => 2,
-                    .rgb => 3,
-                    .bgr => 3,
-                    .rgba => 4,
-                    .bgra => 4,
-                };
-            }
-        };
-
         /// Converts the image data to a copy with a format that can be uploaded to the GPU.
-        fn convertCopy(self: *const Image.Pending, alloc: Allocator) wuffs.Error!Image {
+        fn convertCopy(self: *const Image.Pending, alloc: Allocator) Allocator.Error!Image {
             // As things stand, we currently convert all images to RGBA before
             // uploading to the GPU. This just makes things easier. In the future
             // we may want to support other formats.
-            const data = self.dataSlice();
-            const rgba = try switch (self.pixel_format) {
-                .gray => wuffs.swizzle.gToRgba(alloc, data),
-                .gray_alpha => wuffs.swizzle.gaToRgba(alloc, data),
-                .rgb => wuffs.swizzle.rgbToRgba(alloc, data),
-                .bgr => wuffs.swizzle.bgrToRgba(alloc, data),
-                .rgba => alloc.dupe(u8, data),
-                .bgra => wuffs.swizzle.bgraToRgba(alloc, data),
-            };
+            const rgba = try codec.pixels.toRgba(alloc, self.pixel_format, self.dataSlice());
             const result: Image = .{ .pending = .{
                 .height = self.height,
                 .width = self.width,

@@ -524,8 +524,8 @@ foreground: Color = .{ .r = 0xFF, .g = 0xFF, .b = 0xFF },
 
 /// Background image for the terminal.
 ///
-/// This should be a path to a PNG or JPEG file, other image formats are
-/// not yet supported.
+/// This should be a path to a PNG file, other image formats are not
+/// supported.
 ///
 /// The background image is currently per-terminal, not per-window. If
 /// you are a heavy split user, the background image will be repeated across

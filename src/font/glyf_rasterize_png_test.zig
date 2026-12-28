@@ -1,6 +1,6 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const wuffs = @import("wuffs");
+const png = @import("../image/main.zig").png;
 const z2d = @import("z2d");
 const compat_file = @import("../lib/compat/file.zig");
 
@@ -141,7 +141,7 @@ fn diffAtlas(
     defer alloc.free(test_path);
     try std.Io.Dir.copyFileAbsolute(generated_path, test_path, io, .{});
 
-    const ref_rgba = try wuffs.png.decode(alloc, ref_bytes);
+    const ref_rgba = try png.decode(alloc, ref_bytes);
     defer alloc.free(ref_rgba.data);
 
     if (ref_rgba.width != atlas.getWidth() or ref_rgba.height != atlas.getHeight()) {

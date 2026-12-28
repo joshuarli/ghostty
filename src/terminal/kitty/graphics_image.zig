@@ -1,6 +1,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
-const wuffs = @import("wuffs");
+const zlib = @import("../../image/main.zig").zlib;
 const assert = @import("../../quirks.zig").inlineAssert;
 const Allocator = std.mem.Allocator;
 const ArenaAllocator = std.heap.ArenaAllocator;
@@ -645,14 +645,14 @@ pub const LoadingImage = struct {
 
     fn decompressZlib(self: *LoadingImage, alloc: Allocator) !void {
         const size_hint: ?usize = if (self.image.format == .png) null else try self.expectedLen();
-        const decompressed = wuffs.zlib.decode(
+        const decompressed = zlib.decode(
             alloc,
             self.data.items,
             @min(max_size, self.storage_limit),
             size_hint,
         ) catch |err| switch (err) {
-            error.OutOfMemory, error.Overflow => return error.OutOfMemory,
-            error.WuffsError => return error.DecompressionFailed,
+            error.OutOfMemory, error.TooLarge => return error.OutOfMemory,
+            error.InvalidData => return error.DecompressionFailed,
         };
 
         self.data.deinit(alloc);
@@ -2305,14 +2305,14 @@ test "image load: png rejects oversized decoder allocation" {
     try testing.expect(!failing.has_induced_failure);
 }
 
-test "image load: png rejects oversized Wuffs image before allocation" {
+test "image load: png rejects oversized image before allocation" {
     if (sys.decode_png == null) return error.SkipZigTest;
 
     const testing = std.testing;
     const alloc = testing.allocator;
 
     // Turn the small test PNG into a 32768x32767 image. Its decoded RGBA
-    // size is just under Wuffs' 4 GiB package limit but over Kitty's 400 MiB
+    // size is just under the decoder's 4 GiB limit but over Kitty's 400 MiB
     // limit, which previously allowed the large allocation to happen first.
     var data = @embedFile("testdata/image-png-none-50x76-2147483647-raw.data").*;
     std.mem.writeInt(u32, data[16..20], 32768, .big);

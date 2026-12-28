@@ -2,7 +2,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const global = @import("../global.zig");
 const xev = global.xev;
-const wuffs = @import("wuffs");
+const png = @import("../image/main.zig").png;
 const apprt = @import("../apprt.zig");
 const configpkg = @import("../config.zig");
 const font = @import("../font/main.zig");
@@ -2117,8 +2117,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
 
                 // Decode it if we know how.
                 const image_data = switch (file_type) {
-                    .png => try wuffs.png.decode(self.alloc, contents),
-                    .jpeg => try wuffs.jpeg.decode(self.alloc, contents),
+                    .png => try png.decode(self.alloc, contents),
                     .unknown => {
                         log.warn(
                             "Cannot determine file type for background image file \"{s}\"!",

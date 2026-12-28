@@ -355,12 +355,6 @@ pub fn add(
             step.root_module.addImport("opengl", dep.module("opengl"));
         }
     }
-    if (b.lazyDependency("wuffs", .{
-        .target = target,
-        .optimize = optimize,
-    })) |dep| {
-        step.root_module.addImport("wuffs", dep.module("wuffs"));
-    }
     if (b.lazyDependency("libxev", .{
         .target = target,
         .optimize = optimize,
