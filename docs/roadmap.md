@@ -4,6 +4,34 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
+### Release candidates, 2026-12-29
+
+The four `build/terminal-rollout` branches are for staged adoption. Keep the
+production releases, installer pins, OpenGL and the frozen oracle. The engine
+pin in [XTTY](https://github.com/laputa-systems/xtty/commit/fbe903c3a50a4ccc2de829d19b700f3b84a82f53)
+is `64867aa88`. Use [make build-linux](SOFTWARE-WAYLAND.md#forge-and-crabc)
+for development and `make build-musl` for rollback. The desktop XTTY candidate
+uses Crabc unwind. Ghostty uses immediate abort pending separate unwind
+qualification for its Zig entry point.
+
+Run `QUALIFY_OWNED=1 make qualify ARCH=aarch64` and the x86_64 equivalent on
+the corresponding native hosts in XTTY. Check the
+[native jobs](https://github.com/laputa-systems/xtty/actions/runs/52539627599).
+Copy each resulting candidate directory to a separate prefix and check
+`sha256sum -c SHA256SUMS` from there. Archive each macOS app with its own
+RC name and bundle identifier. Use ad hoc signatures only for local testing.
+
+Before promotion, inspect the 24-hour Sway runs on the Mac's Docker host.
+Use `docker logs` and `docker inspect` on `rc-APP-CPU-64867aa88` with APP
+`ghostty` or `xtty` and CPU `arm` or `x86`. Require a completion marker,
+zero exit, continuing PTY replies and bounded RSS, threads and open descriptors
+at each alternating resolution. The x86 runs use emulation. Native x86 and
+macOS still need long sessions. Repeat the three-way benchmarks on isolated
+hardware, including first frame, input to frame, clean and incremental builds.
+Keep the Wayland Rustix split open until the upstream client and backend use
+the same provider as Tinyland. Physical ALSA, scaling, IME, CRT latency,
+display pacing and owner acceptance remain release gates.
+
 ### Shared platform dependencies
 
 Keep the Zig terminal, PTY, specialized fonts, software rasterizer, CRT and
@@ -38,7 +66,7 @@ display pacing on screen before release.
 
 ### Compiled profile
 
-The software Wayland frontend, Zig AppKit and the private engine now use a typed compiled profile and single-window shortcuts. See [launch and settings](SOFTWARE-WAYLAND.md#launch-and-settings). The Linux software CLI rejects old settings. Laputa’s `profiles/qemu-workstation/usr/lib/laputa/terminal.xsh` still passes `--config-file` and `--command`. Migrate it to `-e` before adopting this binary. The usr installer still uses `+ssh` for terminfo. Keep the OpenGL loader through its retirement gate.
+The software Wayland frontend, Zig AppKit and the private engine use a typed compiled profile and single-window shortcuts. See [launch and settings](SOFTWARE-WAYLAND.md#launch-and-settings). The Linux software CLI rejects old settings. Integrate Laputa `69ae2254` for direct `-e` arguments and usr `cec5945a` for `+show-terminfo` before adoption. The November 29 release still requires the legacy export. Run the Workstation guest drill and the Alpine provisioning journey with the matching Linux resolution before switching pins.
 
 - State: active; DB is the subtractive lane of the dual terminal campaign with [XTTY](https://github.com/laputa-systems/xtty/blob/main/docs/roadmap.md), the additive Rust + Zig lane. The first accepted slice is the engine XTTY links: `-Dapp-runtime=host` builds `libghostty-engine.a` from `src/main_engine.zig`, the full surface (PTY, terminal, input encoding, fonts, Metal on macOS and the software renderer on Linux) behind a versioned C ABI. The GTK and public VT packaging cuts have landed. Laputa M2 evidence remains historical.
 - Base: rebased 2026-12-26 onto upstream `277bf810a` (56 commits). Oracle is tag `oracle/2026-12-26` (`c09e690df98da96f7e0f154df9a0be97caf8afb2`). Pre-rebase history is branch `backup/pre-upstream-2026-12-26`.
