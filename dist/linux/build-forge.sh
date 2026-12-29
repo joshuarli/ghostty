@@ -9,6 +9,16 @@
 set -eu
 export LC_ALL=C
 root=$(cd "$(dirname "$0")/../.." && pwd)
+if [ -z "${FORGE:-}" ]; then
+    FORGE=${FORGE_ROOT:?set FORGE_ROOT to the matched Forge installation}
+    export RUSTUP_TOOLCHAIN=nightly-2026-11-09
+    TARGET=$(rustc --print host-tuple)
+    export TARGET
+    PLUGIN=$FORGE/lib/librustc_codegen_forge.so
+    FORGE_SYSROOT=$FORGE/runtime/crabc-abort
+    (cd "$FORGE" && sha256sum -c runtime/SHA256SUMS)
+    (cd "$FORGE_SYSROOT" && sha256sum -c SHA256SUMS)
+fi
 case ${TARGET:-} in
     aarch64-unknown-linux-musl|x86_64-unknown-linux-musl) arch=${TARGET%%-*} ;;
     *) echo "expected a Linux musl TARGET" >&2; exit 1 ;;
@@ -26,7 +36,8 @@ toolchain=$(rustc --print sysroot)
 host=$(rustc --print host-tuple)
 export FORGE_TOOLS="$toolchain/lib/rustlib/$host/bin"
 
-mkdir "${1:?expected a new output directory}"
+mkdir -p "$(dirname "${1:?expected a new output directory}")"
+mkdir "$1"
 dest=$(cd "$1" && pwd)
 cd "$root"
 zig build -Dapp-runtime=wayland -Drenderer=software -Dwayland-rust=true -Demit-program-archive=true \

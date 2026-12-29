@@ -2,6 +2,13 @@ init:
 	@echo You probably want to run "zig build" instead.
 .PHONY: init
 
+.PHONY: build-linux build-musl
+build-linux:
+	sh dist/linux/build-forge.sh "$(or $(OUT),zig-out/forge)"
+
+build-musl:
+	zig build -Dapp-runtime=wayland -Drenderer=software -Dtarget=$$(uname -m)-linux-musl -Dcpu=baseline -Doptimize=ReleaseFast -Dstrip=true
+
 test:
 	zig build test
 ifeq ($(shell uname -sm),Darwin arm64)

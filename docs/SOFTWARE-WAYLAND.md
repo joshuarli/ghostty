@@ -63,15 +63,18 @@ no compiled C or C++ in it. `-Demit-program-archive=true` installs the Zig
 program as `libghostty-program.a`, and Cargo links it with the Rust client
 compiled by [Forge](https://github.com/laputa-systems/forge) and with
 [Crabc](https://github.com/joshuarli/crabc)'s libc and startup objects. Rust
-panics abort. Make the Crabc sysroot with `crabc-allocator/check_static.py
---output DIR/sysroot` in Crabc's image for the architecture, then in a Forge
-checkout with a built backend:
+panics abort. On native Alpine install the Linux Zig and Forge packages pinned
+in [XTTY's tool lock](https://github.com/laputa-systems/xtty/blob/00aa7ef92/.github/tools.lock.json)
+and the llvm-tools component of nightly-2026-11-09. The development target uses
+the matched Crabc abort sysroot. XTTY's Rust panic test does not qualify
+unwinding through Ghostty's Zig entry point.
 
 ```sh
-export TARGET=aarch64-unknown-linux-musl PLUGIN=$PWD/target-plugin/release/librustc_codegen_forge.dylib
-CRABC=DIR scripts/forge-sysroot.sh PRODUCT crabc-abort
-FORGE=$PWD FORGE_SYSROOT=PRODUCT RUSTUP_TOOLCHAIN=nightly-2026-11-13 GHOSTTY/dist/linux/build-forge.sh OUT
+FORGE_ROOT=/path/to/extracted/forge make build-linux OUT=zig-out/forge
 ```
+
+Use a fresh output directory for each build. `make build-musl` builds
+the native production rollback.
 
 The script fails unless the result is a static PIE with only relative
 relocations and every live object comes from Zig, Forge or Crabc. `OUT` holds
