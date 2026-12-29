@@ -19,9 +19,7 @@ pub const Runtime = enum {
     pub fn default(target: std.Target) Runtime {
         return switch (target.os.tag) {
             .linux => .wayland,
-            // Otherwise, we do NONE so we don't create an exe and we create
-            // libghostty. On macOS, Xcode is used to build the app that links
-            // to libghostty.
+            .macos => if (target.cpu.arch == .aarch64) .host else .none,
             else => .none,
         };
     }

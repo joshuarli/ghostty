@@ -8,7 +8,7 @@ const RunStep = std.Build.Step.Run;
 const LazyPath = std.Build.LazyPath;
 
 pub const Options = struct {
-    /// The name of the xcframework to create.
+    /// The name of the Metal library to create.
     name: []const u8,
 
     /// The OS being targeted

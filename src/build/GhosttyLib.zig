@@ -7,7 +7,6 @@ const CombineArchivesStep = @import("CombineArchivesStep.zig");
 const Config = @import("Config.zig");
 const LibsystemOverrideStep = @import("LibsystemOverrideStep.zig");
 const SharedDeps = @import("SharedDeps.zig");
-const LipoStep = @import("LipoStep.zig");
 const GhosttyPkgConfig = @import("GhosttyPkgConfig.zig");
 
 /// The step that generates the file.
@@ -134,38 +133,6 @@ pub fn initShared(
         .dsym = dsymutil,
         .pkg_config = pcs.shared,
         .pkg_config_static = pcs.static,
-    };
-}
-
-pub fn initMacOSUniversal(
-    b: *std.Build,
-    original_deps: *const SharedDeps,
-) !GhosttyLib {
-    const aarch64 = try initStatic(b, &try original_deps.retarget(
-        b,
-        Config.genericMacOSTarget(b, .aarch64, Config.osVersionMin(.macos)),
-    ));
-    const x86_64 = try initStatic(b, &try original_deps.retarget(
-        b,
-        Config.genericMacOSTarget(b, .x86_64, Config.osVersionMin(.macos)),
-    ));
-
-    const universal = LipoStep.create(b, .{
-        .name = "ghostty",
-        .out_name = "ghostty-internal.a",
-        .input_a = aarch64.output,
-        .input_b = x86_64.output,
-    });
-
-    return .{
-        .step = universal.step,
-        .output = universal.output,
-
-        // You can't run dsymutil on a universal binary, you have to
-        // do it on the individual binaries.
-        .dsym = null,
-        .pkg_config = null,
-        .pkg_config_static = null,
     };
 }
 

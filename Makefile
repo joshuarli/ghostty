@@ -4,6 +4,9 @@ init:
 
 test:
 	zig build test
+ifeq ($(shell uname -sm),Darwin arm64)
+	zig build test-appkit -Doptimize=ReleaseSafe
+endif
 .PHONY: test
 
 lint:
@@ -29,10 +32,7 @@ vendor/glad/include/glad/glad.h: vendor/glad/include/glad/gl.h
 	@echo "#include <glad/gl.h>" > $@
 
 clean:
-	rm -rf \
-		zig-out .zig-cache \
-		macos/build \
-		macos/GhosttyKit.xcframework
+	rm -rf zig-out .zig-cache
 .PHONY: clean
 
 # install builds the same optimized release artifact as CI
@@ -41,19 +41,22 @@ APP_NAME ?= Ghostty Custom
 BUNDLE_ID ?= com.joshuarli.ghostty-custom
 APPLICATIONS_DIR ?= $(HOME)/Applications
 
-install:
-	@if [ "$$(uname -s)" != Darwin ]; then echo "make install is macOS only" >&2; exit 1; fi
-	@if [ "$$(uname -m)" != arm64 ]; then echo "make install builds arm64 only, same as CI" >&2; exit 1; fi
-	zig build -Doptimize=ReleaseFast -Dtarget=aarch64-macos.27.0 -Dxcframework-target=native -Demit-macos-app=false
-	cd macos && xcodebuild -target Ghostty -configuration ReleaseLocal -arch arm64 PRODUCT_BUNDLE_IDENTIFIER="$(BUNDLE_ID)" INFOPLIST_KEY_CFBundleDisplayName="$(APP_NAME)"
-	app="macos/build/ReleaseLocal/Ghostty.app"; \
+app:
+	@if [ "$$(uname -s)" != Darwin ]; then echo "make app is macOS only" >&2; exit 1; fi
+	@if [ "$$(uname -m)" != arm64 ]; then echo "make app builds arm64 only, same as CI" >&2; exit 1; fi
+	zig build appkit -Doptimize=ReleaseFast -Dtarget=aarch64-macos.27.0 "-Dapp-name=$(APP_NAME)" "-Dbundle-id=$(BUNDLE_ID)"
+	set -e; app="zig-out/Ghostty.app"; \
 	test -x "$$app/Contents/MacOS/ghostty"; \
 	test "$$(lipo -archs "$$app/Contents/MacOS/ghostty")" = arm64; \
 	test "$$(plutil -extract CFBundleIdentifier raw "$$app/Contents/Info.plist")" = "$(BUNDLE_ID)"; \
 	test "$$(plutil -extract CFBundleDisplayName raw "$$app/Contents/Info.plist")" = "$(APP_NAME)"; \
+	codesign --verify --strict "$$app"; \
 	codesign -dv --strict "$$app" 2>&1 | grep -q "adhoc"
+.PHONY: app
+
+install: app
 	mkdir -p "$(APPLICATIONS_DIR)"
 	rm -rf "$(APPLICATIONS_DIR)/$(APP_NAME).app"
-	ditto "macos/build/ReleaseLocal/Ghostty.app" "$(APPLICATIONS_DIR)/$(APP_NAME).app"
+	ditto "zig-out/Ghostty.app" "$(APPLICATIONS_DIR)/$(APP_NAME).app"
 	@echo "Installed $(APPLICATIONS_DIR)/$(APP_NAME).app"
 .PHONY: install

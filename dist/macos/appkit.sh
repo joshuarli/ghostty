@@ -1,9 +1,12 @@
 #!/bin/sh
 set -eu
-app=$5
+app=$7
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$1" "$app/Contents/MacOS/ghostty"
 cp "$2" "$app/Contents/Info.plist"
+plutil -insert CFBundleName -string "$5" "$app/Contents/Info.plist"
+plutil -insert CFBundleDisplayName -string "$5" "$app/Contents/Info.plist"
+plutil -insert CFBundleIdentifier -string "$6" "$app/Contents/Info.plist"
 tic -x -o "$app/Contents/Resources/terminfo" "$3"
 icons=$app/Ghostty.iconset
 mkdir -p "$icons"

@@ -134,7 +134,7 @@ Bash scripts are checked with [ShellCheck](https://www.shellcheck.net/) in CI.
 shellcheck \
     --check-sourced \
     --severity=warning \
-    $(find . \( -name "*.sh" -o -name "*.bash" \) -type f ! -path "./zig-out/*" ! -path "./macos/build/*" ! -path "./.git/*" | sort)
+    $(find . \( -name "*.sh" -o -name "*.bash" \) -type f ! -path "./zig-out/*" ! -path "./.git/*" | sort)
 ```
 
 ## Checking for Memory Leaks

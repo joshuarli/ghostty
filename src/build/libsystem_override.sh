@@ -9,7 +9,7 @@
 # its own copies of libc/libm functions (memcpy, memmove, memset, cos,
 # sin, ...). Mach-O marks these copies "private external". That keeps
 # them out of a dylib's exports, but the static linker still sees them.
-# So when a consumer (e.g. the macOS app via the XCFramework) links this
+# So when a consumer such as XTTY links this
 # archive, ld64 uses the archive's copies instead of libSystem's. This
 # silently replaces Apple's highly optimized implementations
 # (_platform_memmove and friends, vectorized libm) with compiler-rt's

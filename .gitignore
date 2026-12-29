@@ -26,3 +26,5 @@ vgcore.*
 
 *.dmg
 pkg/Ghostty Custom.app/
+
+/macos/*.xcframework/

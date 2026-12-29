@@ -1,9 +1,16 @@
 # Runtime shaders in the Zig AppKit bundle
 
-On Apple silicon, build and test the bundle from the repository root.
+On Apple silicon, `zig build` installs the signed app in `zig-out/Ghostty.app`.
+Use `zig build run -- -e COMMAND` to launch it. `make app` builds the
+arm64 release bundle and verifies its identity and signature. `make install`
+copies it to `~/Applications/Ghostty Custom.app`. The single-window Zig
+frontend replaces the Swift app. The frozen `oracle/2026-12-26` tag
+retains the old implementation for comparison.
+
+Build and test the bundle from the repository root.
 
 ```sh
-zig build appkit test-appkit -Dapp-runtime=host -Doptimize=ReleaseSafe
+zig build appkit test-appkit -Doptimize=ReleaseSafe
 ```
 
 These two targets build the standalone `xtty-shader` Rust archive from the

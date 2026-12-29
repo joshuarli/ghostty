@@ -1,6 +1,4 @@
 const std = @import("std");
-const assert = std.debug.assert;
-const builtin = @import("builtin");
 const buildpkg = @import("src/build/main.zig");
 
 const c_deps = @import("src/build/c_deps.zig");
@@ -100,14 +98,7 @@ pub fn build(b: *std.Build) !void {
 
     // Ghostty docs
     const docs = try buildpkg.GhosttyDocs.init(b, &deps);
-    if (config.emit_docs) {
-        docs.install();
-    } else if (config.target.result.os.tag.isDarwin() and !config.is_dep) {
-        // If we aren't emitting docs we need to emit a placeholder so
-        // our macOS xcodeproject builds since it expects the `share/man`
-        // directory to exist to copy into the app bundle.
-        docs.installDummy(b.getInstallStep());
-    }
+    if (config.emit_docs) docs.install();
 
     // Ghostty webdata
     const webdata = try buildpkg.GhosttyWebdata.init(b, &deps);
@@ -131,11 +122,10 @@ pub fn build(b: *std.Build) !void {
     // Helpgen
     if (config.emit_helpgen) deps.help_strings.install();
 
-    // Runtime "none" is libghostty, "host" is the static engine for XTTY and
-    // anything else is an executable.
+    // AppKit and the private engine share the host runtime.
     if (config.app_runtime == .host) {
         if (config.target.result.os.tag == .macos and config.target.result.cpu.arch == .aarch64 and config.renderer == .metal) {
-            if (resources) |v| try @import("src/build/AppKit.zig").add(b, &deps, v.terminfo_source);
+            if (resources) |v| try @import("src/build/AppKit.zig").add(b, &deps, v.terminfo_source, run_step);
             b.getInstallStep().dependOn(&b.addInstallFile(
                 b.path("src/renderer/shaders/shadertoy_prefix.glsl"),
                 "share/shadertoy_prefix.glsl",
@@ -153,109 +143,18 @@ pub fn build(b: *std.Build) !void {
             exe.install();
             if (resources) |v| v.install();
         }
-    } else if (!config.is_dep) {
-        // The macOS Ghostty Library
-        //
-        // This is NOT libghostty (even though its named that for historical
-        // reasons). It is just the glue between Ghostty GUI on macOS and
-        // the full Ghostty GUI core.
+    } else if (!config.is_dep and !config.target.result.os.tag.isDarwin()) {
         const lib_shared = try buildpkg.GhosttyLib.initShared(b, &deps);
         const lib_static = try buildpkg.GhosttyLib.initStatic(b, &deps);
-
-        // We shouldn't have this guard but we don't currently
-        // build on macOS this way ironically so we need to fix that.
-        if (!config.target.result.os.tag.isDarwin()) {
-            lib_shared.installHeader(); // Only need one header
-            lib_shared.install("ghostty-internal.so");
-            lib_static.install("ghostty-internal.a");
-        }
+        lib_shared.installHeader();
+        lib_shared.install("ghostty-internal.so");
+        lib_static.install("ghostty-internal.a");
     }
 
-    // macOS only artifacts. These will error if they're initialized for
-    // other targets.
-    if (!config.is_dep and config.target.result.os.tag.isDarwin() and
-        (config.emit_xcframework or config.emit_macos_app))
-    {
-        // Ghostty xcframework
-        const xcframework = try buildpkg.GhosttyXCFramework.init(
-            b,
-            &deps,
-            config.xcframework_target,
-        );
-        if (config.emit_xcframework) {
-            xcframework.install();
-
-            // The xcframework build always installs resources because our
-            // macOS xcode project contains references to them.
-            resources.?.install();
-        }
-
-        // Ghostty macOS app
-        const macos_app = try buildpkg.GhosttyXcodebuild.init(
-            b,
-            &config,
-            .{
-                .xcframework = &xcframework,
-                .docs = &docs,
-                .resources = &resources.?,
-            },
-        );
-        if (config.emit_macos_app) {
-            macos_app.install();
-        }
-    }
-
-    // Run step
-    run: {
-        if (config.app_runtime != .none) {
-            const run_cmd = b.addRunArtifact(exe.exe);
-            run_cmd.addPassthruArgs();
-
-            // Set the proper resources dir so things like shell integration
-            // work correctly. If we're running `zig build run` in Ghostty,
-            // this also ensures it overwrites the release one with our debug
-            // build.
-            // FIXME: This is not possible after Zig 0.17.
-            // run_cmd.setEnvironmentVariable(
-            //     "GHOSTTY_RESOURCES_DIR",
-            //     b.getInstallPath(.prefix, "share/ghostty"),
-            // );
-
-            run_step.dependOn(&run_cmd.step);
-            break :run;
-        }
-
-        assert(config.app_runtime == .none);
-
-        // On macOS we can run the macOS app. For "run" we always force
-        // a native-only build so that we can run as quickly as possible.
-        if (!config.is_dep and
-            config.target.result.os.tag.isDarwin() and
-            (config.emit_xcframework or config.emit_macos_app))
-        {
-            const xcframework_native = try buildpkg.GhosttyXCFramework.init(
-                b,
-                &deps,
-                .native,
-            );
-            const macos_app_native_only = try buildpkg.GhosttyXcodebuild.init(
-                b,
-                &config,
-                .{
-                    .xcframework = &xcframework_native,
-                    .docs = &docs,
-                    .resources = &resources.?,
-                },
-            );
-
-            // Run uses the native macOS app
-            run_step.dependOn(&macos_app_native_only.open.step);
-
-            // If we have no test filters, install the tests too
-            if (test_filters.len == 0) {
-                macos_app_native_only.addTestStepDependencies(test_step);
-            }
-        }
+    if (config.app_runtime == .wayland) {
+        const run_cmd = b.addRunArtifact(exe.exe);
+        run_cmd.addPassthruArgs();
+        run_step.dependOn(&run_cmd.step);
     }
 
     // Valgrind
@@ -298,6 +197,17 @@ pub fn build(b: *std.Build) !void {
 
     // Tests
     if (!config.is_dep) {
+        // The host embeds its theme. The library suite exercises file-based
+        // configuration, while test-appkit runs the actual host frontend.
+        var test_config = config;
+        var test_deps = deps;
+        if (config.target.result.os.tag == .macos and config.app_runtime == .host) {
+            test_config.app_runtime = .none;
+            test_deps.config = &test_config;
+            test_deps.options = b.addOptions();
+            try test_config.addOptions(test_deps.options);
+        }
+
         // Full unit tests, built twice.
         //
         // ghostty-test is the normal test binary. It is built with Zig's
@@ -326,8 +236,8 @@ pub fn build(b: *std.Build) !void {
                 .use_llvm = if (valgrind) true else null,
                 .test_runner = test_runner,
             });
-            _ = try deps.add(test_exe_ptr.*);
-            try c_deps.add(b, .@"ghostty-h", test_exe_ptr.*.root_module, &config, .{
+            _ = try test_deps.add(test_exe_ptr.*);
+            try c_deps.add(b, .@"ghostty-h", test_exe_ptr.*.root_module, &test_config, .{
                 .target = config.baselineTarget(b.graph.io),
                 .optimize = .Debug,
             });

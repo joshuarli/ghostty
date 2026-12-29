@@ -7,7 +7,7 @@
 #   dist/macos/make-dmg.sh <path-to-.app> <output.dmg> [Volume Name]
 #
 # Example:
-#   dist/macos/make-dmg.sh "macos/build/ReleaseLocal/Ghostty.app" \
+#   dist/macos/make-dmg.sh "zig-out/Ghostty.app" \
 #     "Ghostty-Custom-aarch64-apple-darwin.dmg" "Ghostty Custom"
 set -euo pipefail
 
@@ -20,7 +20,7 @@ if [[ ! -d "$APP_SRC" ]]; then
   exit 1
 fi
 
-STAGE="$(mktemp -d /tmp/ghostty-dmg.XXXXXX)"
+STAGE="$(mktemp -d "${TMPDIR:?}/ghostty-dmg.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 
 APP_NAME="$(basename "$APP_SRC")"

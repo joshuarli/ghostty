@@ -3,7 +3,6 @@ extend-exclude = [
   # Build
   "build.zig.zon",
   # Build artifacts
-  "macos/build/*",
   "zig-out/*",
   # vendored code
   "vendor/*",
@@ -83,6 +82,3 @@ loca = "loca"
 # TinyIo
 tio = "tio"
 WRONLY = "WRONLY"
-
-[type.swift.extend-words]
-inout = "inout"

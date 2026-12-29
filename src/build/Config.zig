@@ -9,7 +9,6 @@ const ApprtRuntime = @import("../apprt/runtime.zig").Runtime;
 const FontBackend = @import("../font/backend.zig").Backend;
 const RendererBackend = @import("../renderer/backend.zig").Backend;
 const TerminalBuildOptions = @import("../terminal/build_options.zig").Options;
-const XCFrameworkTarget = @import("xcframework.zig").Target;
 const expandPath = @import("../os/path.zig").expand;
 
 const GitVersion = @import("GitVersion.zig");
@@ -17,7 +16,6 @@ const GitVersion = @import("GitVersion.zig");
 /// Standard build configuration options.
 optimize: std.lang.Optimize,
 target: std.Build.ResolvedTarget,
-xcframework_target: XCFrameworkTarget = .universal,
 
 /// Comptime interfaces
 app_runtime: ApprtRuntime = .none,
@@ -49,7 +47,6 @@ emit_macos_app: bool = false,
 emit_terminfo: bool = false,
 emit_termcap: bool = false,
 emit_test_exe: bool = false,
-emit_xcframework: bool = false,
 emit_webdata: bool = false,
 emit_unicode_table_gen: bool = false,
 
@@ -126,20 +123,13 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
     };
 
     //---------------------------------------------------------------
-    // Target-specific properties
-    config.xcframework_target = b.option(
-        XCFrameworkTarget,
-        "xcframework-target",
-        "The target for the xcframework.",
-    ) orelse .universal;
-
-    //---------------------------------------------------------------
     // Comptime Interfaces
-    config.app_runtime = b.option(
+    const runtime = b.option(
         ApprtRuntime,
         "app-runtime",
         "The app runtime to use. Not all values supported on all platforms.",
-    ) orelse ApprtRuntime.default(target.result);
+    );
+    config.app_runtime = runtime orelse ApprtRuntime.default(target.result);
 
     config.font_backend = b.option(
         FontBackend,
@@ -427,25 +417,16 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
         "Build the website data for the website.",
     ) orelse false;
 
-    config.emit_xcframework = b.option(
-        bool,
-        "emit-xcframework",
-        "Build and install the xcframework for the macOS library.",
-    ) orelse emit_xcfw: {
-        if (!builtin.target.os.tag.isDarwin() or target.result.os.tag != .macos)
-            break :emit_xcfw false;
-        if (config.is_dep) break :emit_xcfw false;
-        break :emit_xcfw config.app_runtime == .none and
-            (!config.emit_bench and
-                !config.emit_test_exe and
-                !config.emit_helpgen);
-    };
-
+    const appkit = target.result.os.tag == .macos and target.result.cpu.arch == .aarch64 and
+        config.app_runtime == .host and config.renderer == .metal and !config.is_dep;
     config.emit_macos_app = b.option(
         bool,
         "emit-macos-app",
         "Build and install the macOS app bundle.",
-    ) orelse !config.is_dep and config.emit_xcframework;
+    ) orelse appkit and runtime == null and !config.emit_bench and !config.emit_test_exe and !config.emit_helpgen;
+    if (config.emit_macos_app and !appkit) {
+        std.debug.panic("the AppKit bundle requires macOS arm64, the host runtime and Metal", .{});
+    }
 
     //---------------------------------------------------------------
     // System Packages
