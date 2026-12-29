@@ -24,3 +24,7 @@ wayland-client-core = { git = "https://github.com/laputa-systems/tinyland", rev 
 
 [profile.release]
 lto = "thin"
+
+[patch.crates-io]
+wayland-backend = { git = "https://github.com/laputa-systems/wayland-rs", rev = "f43651b3069749f269b13b3d0994171be947f4ed" }
+wayland-client = { git = "https://github.com/laputa-systems/wayland-rs", rev = "f43651b3069749f269b13b3d0994171be947f4ed" }
