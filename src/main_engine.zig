@@ -17,6 +17,7 @@ const CoreApp = @import("App.zig");
 const Config = @import("config.zig").Config;
 const global = @import("global.zig");
 const input = @import("input.zig");
+const internal_os = @import("os/main.zig");
 const build_config = @import("build_config.zig");
 const renderer = @import("renderer.zig");
 const soundpkg = @import("sound.zig");
@@ -196,6 +197,9 @@ pub fn hostConfig(gpa: std.mem.Allocator, opts: *const Options) !Config {
         try config.env.map.put(arena, "TERM", "xterm-ghostty");
         try config.env.map.put(arena, "TERMINFO", try arena.dupeSentinel(u8, std.mem.span(dir), 0));
     }
+    // Whatever starts the host chooses the directory, except Finder, which has none to give.
+    if (config.@"working-directory" == null and !internal_os.launchedFromDesktop())
+        config.@"working-directory" = .inherit;
     try config.finalize();
     if (!config._diagnostics.empty()) {
         for (config._diagnostics.items()) |diag| log.err("config {s}: {s}", .{ diag.key, diag.message });
