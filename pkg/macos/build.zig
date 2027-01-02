@@ -66,16 +66,8 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
     });
 
-    try translate_c.addImportToModule(b, "macos_c", module, .{
-        .source = .{ .includes = .{ .files = try includeFiles(
-            b,
-            if (target.result.os.tag == .macos) .macos else .all,
-        ) } },
-        .target = target,
-        .optimize = optimize,
-    });
-
-    try linkFrameworks(if (target.result.os.tag == .macos) .macos else .all, module);
+    const archive_only = b.option(bool, "archive-only", "Leave system libraries to whoever links the archive") orelse false;
+    if (!archive_only) try linkFrameworks(if (target.result.os.tag == .macos) .macos else .all, module);
 
     {
         const test_exe = b.addTest(.{
@@ -91,5 +83,23 @@ pub fn build(b: *std.Build) !void {
         const tests_run = b.addRunArtifact(test_exe);
         const test_step = b.step("test", "Run tests");
         test_step.dependOn(&tests_run.step);
+
+        if (b.option(bool, "system-headers", "Also compare c.zig with the installed Apple SDK") orelse false) {
+            const abi = b.createModule(.{
+                .root_source_file = b.path("abi_test.zig"),
+                .target = target,
+                .optimize = optimize,
+            });
+            try translate_c.addImportToModule(b, "macos_c", abi, .{
+                .source = .{ .includes = .{ .files = try includeFiles(
+                    b,
+                    if (target.result.os.tag == .macos) .macos else .all,
+                ) } },
+                .target = target,
+                .optimize = optimize,
+            });
+            const abi_exe = b.addTest(.{ .name = "abi-test", .root_module = abi });
+            test_step.dependOn(&b.addRunArtifact(abi_exe).step);
+        }
     }
 }

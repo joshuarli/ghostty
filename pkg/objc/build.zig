@@ -14,6 +14,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     objc.addImport("objc-c", bindings);
+    if (b.option(bool, "archive-only", "Leave system libraries to whoever links the archive") orelse false) return;
     objc.linkSystemLibrary("objc", .{});
     objc.linkFramework("Foundation", .{});
 

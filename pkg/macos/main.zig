@@ -10,7 +10,7 @@ pub const text = @import("text.zig");
 pub const video = @import("video.zig");
 pub const iosurface = @import("iosurface.zig");
 
-pub const c = @import("macos_c");
+pub const c = @import("c.zig");
 
 test {
     @import("std").testing.refAllDecls(@This());

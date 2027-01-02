@@ -143,7 +143,13 @@ pub fn stringGetSurrogatePairForLongCharacter(
     surrogates: []u16,
 ) bool {
     assert(surrogates.len >= 2);
-    return c.CFStringGetSurrogatePairForLongCharacter(ch, surrogates.ptr) == 1;
+    if (ch <= 0xffff or ch >= 0x110000) {
+        surrogates[0] = @truncate(ch);
+        return false;
+    }
+    surrogates[0] = @intCast(0xd800 + ((ch - 0x10000) >> 10));
+    surrogates[1] = @intCast(0xdc00 + ((ch - 0x10000) & 0x3ff));
+    return true;
 }
 
 test "string" {

@@ -344,9 +344,12 @@ pub fn add(
 
     // Mac Stuff
     if (step.rootModuleTarget().os.tag.isDarwin()) {
+        // The host engine ships as an archive, which its consumer links.
+        const archive_only = self.use_bundled_macos_libc and step.kind == .lib;
         if (b.lazyDependency("zig_objc", .{
             .target = target,
             .optimize = optimize,
+            .@"archive-only" = archive_only,
         })) |objc_dep| {
             step.root_module.addImport(
                 "objc",
@@ -357,6 +360,7 @@ pub fn add(
         if (b.lazyDependency("macos", .{
             .target = target,
             .optimize = optimize,
+            .@"archive-only" = archive_only,
         })) |macos_dep| {
             step.root_module.addImport(
                 "macos",
@@ -368,7 +372,7 @@ pub fn add(
             step.root_module.linkFramework("OpenGL", .{});
         }
 
-        if (step.rootModuleTarget().os.tag == .macos) {
+        if (step.rootModuleTarget().os.tag == .macos and !archive_only) {
             step.root_module.linkFramework("AudioToolbox", .{});
             step.root_module.linkFramework("AudioUnit", .{});
             step.root_module.linkFramework("CoreAudio", .{});
