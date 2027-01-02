@@ -9,8 +9,7 @@ const system = @import("macos_c");
 test "declarations match the system headers" {
     @setEvalBranchQuota(1_000_000);
     comptime {
-        for (std.meta.declarations(declared)) |decl| {
-            const name = decl.name;
+        for (std.meta.declarations(declared)) |name| {
             // Opaque tags are private to each side; the pointer types to them are compared.
             if (@TypeOf(@field(declared, name)) == type and @typeInfo(@field(declared, name)) == .@"opaque") continue;
             if (!@hasDecl(system, name)) @compileError(name ++ ": not in the system headers");
