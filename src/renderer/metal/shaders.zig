@@ -10,6 +10,16 @@ const Pipeline = @import("Pipeline.zig");
 
 const log = std.log.scoped(.metal);
 
+comptime {
+    @setEvalBranchQuota(20_000_000);
+    var digest: [std.crypto.hash.sha2.Sha256.digest_length]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(@embedFile("ghostty_metal_source"), &digest, .{});
+    const hex = std.fmt.bytesToHex(digest, .lower);
+    if (!std.mem.startsWith(u8, @embedFile("ghostty_metal_checksum"), &hex)) {
+        @compileError("shaders.metal changed: run `zig build metallib` on a Mac with Xcode");
+    }
+}
+
 const pipeline_descs: []const struct { [:0]const u8, PipelineDescription } =
     &.{
         .{ "bg_color", .{

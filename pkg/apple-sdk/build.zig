@@ -12,6 +12,7 @@ pub const Cache = struct {
         arch: std.Target.Cpu.Arch,
         os: std.Target.Os.Tag,
         abi: std.Target.Abi,
+        bundled: bool,
     };
 
     pub const Value = union(enum) {
@@ -41,67 +42,79 @@ pub fn build(b: *std.Build) !void {
 /// SDK installed on the system via `xcrun`. When cross-compiling from
 /// a non-Darwin host, it falls back to Zig's bundled Darwin headers.
 pub fn pathsForTarget(b: *std.Build, target: std.Target) !Cache.Value {
+    return pathsForTargetMode(b, target, false);
+}
+
+/// Use Zig's bundled macOS libc without probing the host's developer tools.
+pub fn bundledPathsForTarget(b: *std.Build, target: std.Target) !Cache.Value {
+    return pathsForTargetMode(b, target, true);
+}
+
+fn pathsForTargetMode(b: *std.Build, target: std.Target, bundled: bool) !Cache.Value {
     const gop = try Cache.map.getOrPut(b.allocator, .{
         .arch = target.cpu.arch,
         .os = target.os.tag,
         .abi = target.abi,
+        .bundled = bundled,
     });
 
     if (!gop.found_existing) init: {
-        if (comptime builtin.target.os.tag.isDarwin()) darwin: {
-            // Detect our SDK using the "findNative" Zig stdlib function.
-            // This is really important because it forces using `xcrun` to
-            // find the SDK path.
-            var libc = std.zig.LibCInstallation.findNative(
-                b.allocator,
-                b.graph.io,
-                .{
-                    .environ_map = &b.graph.environ_map,
-                    .target = &target,
-                    .verbose = false,
-                },
-            ) catch break :darwin;
+        if (comptime builtin.target.os.tag.isDarwin()) {
+            if (!bundled) darwin: {
+                // Detect our SDK using the "findNative" Zig stdlib function.
+                // This is really important because it forces using `xcrun` to
+                // find the SDK path.
+                var libc = std.zig.LibCInstallation.findNative(
+                    b.allocator,
+                    b.graph.io,
+                    .{
+                        .environ_map = &b.graph.environ_map,
+                        .target = &target,
+                        .verbose = false,
+                    },
+                ) catch break :darwin;
 
-            // Render the file compatible with the `--libc` Zig flag.
-            var stream: std.Io.Writer.Allocating = .init(b.allocator);
-            defer stream.deinit();
-            try libc.render(&stream.writer);
+                // Render the file compatible with the `--libc` Zig flag.
+                var stream: std.Io.Writer.Allocating = .init(b.allocator);
+                defer stream.deinit();
+                try libc.render(&stream.writer);
 
-            // Create a temporary file to store the libc path because
-            // `--libc` expects a file path.
-            const wf = b.addWriteFiles();
-            const path = wf.add("libc.txt", stream.written());
+                // Create a temporary file to store the libc path because
+                // `--libc` expects a file path.
+                const wf = b.addWriteFiles();
+                const path = wf.add("libc.txt", stream.written());
 
-            // Determine our framework path. Zig has a bug where it doesn't
-            // parse this from the libc txt file for `-framework` flags:
-            // https://github.com/ziglang/zig/issues/24024
-            const framework_path = framework: {
-                const down1 = std.fs.path.dirname(libc.sys_include_dir.?).?;
-                const down2 = std.fs.path.dirname(down1).?;
-                break :framework try std.fs.path.join(b.allocator, &.{
-                    down2,
-                    "System",
-                    "Library",
-                    "Frameworks",
-                });
-            };
+                // Determine our framework path. Zig has a bug where it doesn't
+                // parse this from the libc txt file for `-framework` flags:
+                // https://github.com/ziglang/zig/issues/24024
+                const framework_path = framework: {
+                    const down1 = std.fs.path.dirname(libc.sys_include_dir.?).?;
+                    const down2 = std.fs.path.dirname(down1).?;
+                    break :framework try std.fs.path.join(b.allocator, &.{
+                        down2,
+                        "System",
+                        "Library",
+                        "Frameworks",
+                    });
+                };
 
-            const library_path = library: {
-                const down1 = std.fs.path.dirname(libc.sys_include_dir.?).?;
-                break :library try std.fs.path.join(b.allocator, &.{
-                    down1,
-                    "lib",
-                });
-            };
+                const library_path = library: {
+                    const down1 = std.fs.path.dirname(libc.sys_include_dir.?).?;
+                    break :library try std.fs.path.join(b.allocator, &.{
+                        down1,
+                        "lib",
+                    });
+                };
 
-            gop.value_ptr.* = .{ .native = .{
-                .libc = path,
-                .framework = framework_path,
-                .system_include = libc.sys_include_dir.?,
-                .library = library_path,
-            } };
+                gop.value_ptr.* = .{ .native = .{
+                    .libc = path,
+                    .framework = framework_path,
+                    .system_include = libc.sys_include_dir.?,
+                    .library = library_path,
+                } };
 
-            break :init;
+                break :init;
+            }
         }
 
         // Cross-compiling to Darwin from a non-Darwin host.
@@ -151,6 +164,18 @@ pub fn addPaths(
     b: *std.Build,
     step: *std.Build.Step.Compile,
 ) !void {
+    return addPathsMode(b, step, false);
+}
+
+/// Configure a compile step with Zig's bundled macOS libc.
+pub fn addBundledPaths(
+    b: *std.Build,
+    step: *std.Build.Step.Compile,
+) !void {
+    return addPathsMode(b, step, true);
+}
+
+fn addPathsMode(b: *std.Build, step: *std.Build.Step.Compile, bundled: bool) !void {
     const target = step.rootModuleTarget();
 
     // A three paragraph comment to describe a single C macro. Strap in.
@@ -176,7 +201,7 @@ pub fn addPaths(
         "1",
     );
 
-    switch (try pathsForTarget(b, target)) {
+    switch (try pathsForTargetMode(b, target, bundled)) {
         .native => |native| {
             step.setLibCFile(native.libc);
 

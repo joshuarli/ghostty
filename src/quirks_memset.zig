@@ -81,8 +81,8 @@
 //! - **It doesn't help.** Every Darwin binary links libSystem, Apple's
 //!   C library, which has its own fast memset. Without this file, our
 //!   executables, our dylibs, and programs that link our static
-//!   archives all use it. (For the archives, `libsystem_override.sh`
-//!   hides compiler_rt's copy so that libSystem's is used.)
+//!   archives all use it. (For the archives, `libsystem_override.zig`
+//!   renames compiler_rt's copy so that libSystem's is used.)
 //!   `ghostty-bench` measures within 2% of ours on Apple silicon.
 //! - **It breaks static archives.** Zig writes our weak, hidden export
 //!   to Mach-O as an ordinary symbol and drops the weak flag. An app

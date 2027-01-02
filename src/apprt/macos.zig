@@ -489,7 +489,8 @@ fn installInput(class: objc.Class) !void {
         .{ "characterIndexForPoint:", pointIndex },
     }) |method| {
         const selector = objc.sel(method[0]).value;
-        const desc = objc.c.protocol_getMethodDescription(protocol.value, selector, 1, 1);
+        const yes: objc.c.BOOL = if (objc.c.BOOL == bool) true else 1;
+        const desc = objc.c.protocol_getMethodDescription(protocol.value, selector, yes, yes);
         if (desc.types == null) return error.NoInputSignature;
         const implementation = method[1];
         _ = objc.c.class_replaceMethod(class.value, selector, @ptrCast(&implementation), desc.types);

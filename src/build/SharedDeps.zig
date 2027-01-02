@@ -5,15 +5,17 @@ const builtin = @import("builtin");
 
 const Config = @import("Config.zig");
 const HelpStrings = @import("HelpStrings.zig");
-const MetallibStep = @import("MetallibStep.zig");
 const UnicodeTables = @import("UnicodeTables.zig");
 const translate_c = @import("translate_c");
 
 config: *const Config,
 
+/// Preserve the original host-engine SDK mode when tests replace app_runtime
+/// with .none to exercise file-based configuration.
+use_bundled_macos_libc: bool,
+
 options: *std.Build.Step.Options,
 help_strings: HelpStrings,
-metallib: ?*MetallibStep,
 unicode_tables: UnicodeTables,
 uucode_tables: std.Build.LazyPath,
 
@@ -81,6 +83,7 @@ pub fn init(b: *std.Build, cfg: *const Config) !SharedDeps {
 
     var result: SharedDeps = .{
         .config = cfg,
+        .use_bundled_macos_libc = cfg.app_runtime == .host and cfg.target.result.os.tag == .macos,
         .help_strings = try .init(b, cfg),
         .unicode_tables = try .init(b, uucode_tables),
         .uucode_tables = uucode_tables,
@@ -88,7 +91,6 @@ pub fn init(b: *std.Build, cfg: *const Config) !SharedDeps {
 
         // Setup by retarget
         .options = undefined,
-        .metallib = undefined,
     };
     try result.initTarget(b, cfg.target);
     if (cfg.emit_unicode_table_gen) result.unicode_tables.install(b);
@@ -130,13 +132,6 @@ fn initTarget(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
 ) !void {
-    // Update our metallib
-    self.metallib = .create(b, .{
-        .name = "Ghostty",
-        .target = target,
-        .sources = &.{b.path("src/renderer/shaders/shaders.metal")},
-    });
-
     // Change our config
     const config = try b.allocator.create(Config);
     config.* = self.config.*;
@@ -164,9 +159,10 @@ pub fn add(
     var static_libs: LazyPathList = .empty;
     errdefer static_libs.deinit(b.allocator);
 
-    // Zig evaluates lazy dependencies even for unsupported Darwin cross-builds.
+    // Only the host engine supports Darwin cross-builds without an SDK.
     if (!builtin.target.os.tag.isDarwin() and
-        self.config.target.result.os.tag.isDarwin())
+        self.config.target.result.os.tag.isDarwin() and
+        !self.use_bundled_macos_libc)
     {
         return static_libs;
     }
@@ -183,11 +179,19 @@ pub fn add(
     // Every exe needs the uucode module
     step.root_module.addImport("uucode", self.uucode_mod);
 
+    // The host engine uses Zig's bundled macOS libc, including for
+    // translate-c. This avoids probing for developer tools at configuration.
+    const bundled_libc: ?std.Build.LazyPath = if (self.use_bundled_macos_libc and
+        target.result.os.tag == .macos) switch (try @import("apple_sdk").bundledPathsForTarget(b, target.result)) {
+        inline else => |paths| paths.libc,
+    } else null;
+
     // C imports for locale constants and functions
     try translate_c.addImportToModule(b, "locale-c", step.root_module, .{
         .source = .{ .file = b.path("src/os/locale.c") },
         .target = target,
         .optimize = optimize,
+        .libc_file = if (bundled_libc) |path| .{ .direct = path } else .detect_darwin,
     });
 
     // C imports needed to manage/create PTYs
@@ -195,10 +199,24 @@ pub fn add(
         .linux,
         .macos,
         => {
+            // Zig's Darwin libc has the tty types but does not provide
+            // util.h. Supply just the openpty declaration for this import.
+            const include_paths: []const std.Build.LazyPath = if (bundled_libc != null) paths: {
+                const files = b.addWriteFiles();
+                _ = files.add("util.h",
+                    \\#include <termios.h>
+                    \\#include <sys/ioctl.h>
+                    \\int openpty(int *, int *, char *, struct termios *, struct winsize *);
+                    \\
+                );
+                break :paths &.{files.getDirectory()};
+            } else &.{};
             try translate_c.addImportToModule(b, "pty-c", step.root_module, .{
                 .source = .{ .file = b.path("src/pty.c") },
                 .target = target,
                 .optimize = optimize,
+                .libc_file = if (bundled_libc) |path| .{ .direct = path } else .detect_darwin,
+                .include_paths = include_paths,
             });
         },
         else => {},
@@ -217,6 +235,7 @@ pub fn add(
         } } },
         .target = target,
         .optimize = optimize,
+        .libc_file = if (bundled_libc) |path| .{ .direct = path } else .detect_darwin,
     });
 
     const shader_compilers = step.kind == .@"test" or self.config.shaderCompilers();
@@ -282,15 +301,21 @@ pub fn add(
 
     if (shader_compilers) step.root_module.link_libcpp = true;
 
-    // We always require the system SDK so that our system headers are available.
-    // This makes things like `os/log.h` available for cross-compiling.
     if (step.rootModuleTarget().os.tag.isDarwin()) {
-        try @import("apple_sdk").addPaths(b, step);
+        if (bundled_libc != null) {
+            try @import("apple_sdk").addBundledPaths(b, step);
+        } else {
+            try @import("apple_sdk").addPaths(b, step);
+        }
 
-        const metallib = self.metallib.?;
-        metallib.output.addStepDependencies(&step.step);
         step.root_module.addAnonymousImport("ghostty_metallib", .{
-            .root_source_file = metallib.output,
+            .root_source_file = b.path("src/renderer/shaders/Ghostty.metallib"),
+        });
+        step.root_module.addAnonymousImport("ghostty_metal_source", .{
+            .root_source_file = b.path("src/renderer/shaders/shaders.metal"),
+        });
+        step.root_module.addAnonymousImport("ghostty_metal_checksum", .{
+            .root_source_file = b.path("src/renderer/shaders/shaders.metal.sha256"),
         });
         // The AppKit bundle and the tests each need to link Metal.
         if (step.kind == .@"test" and self.config.renderer == .metal) {
@@ -319,9 +344,12 @@ pub fn add(
 
     // Mac Stuff
     if (step.rootModuleTarget().os.tag.isDarwin()) {
+        // The host engine ships as an archive, which its consumer links.
+        const archive_only = self.use_bundled_macos_libc and step.kind == .lib;
         if (b.lazyDependency("zig_objc", .{
             .target = target,
             .optimize = optimize,
+            .@"archive-only" = archive_only,
         })) |objc_dep| {
             step.root_module.addImport(
                 "objc",
@@ -332,6 +360,7 @@ pub fn add(
         if (b.lazyDependency("macos", .{
             .target = target,
             .optimize = optimize,
+            .@"archive-only" = archive_only,
         })) |macos_dep| {
             step.root_module.addImport(
                 "macos",
@@ -343,7 +372,7 @@ pub fn add(
             step.root_module.linkFramework("OpenGL", .{});
         }
 
-        if (step.rootModuleTarget().os.tag == .macos) {
+        if (step.rootModuleTarget().os.tag == .macos and !archive_only) {
             step.root_module.linkFramework("AudioToolbox", .{});
             step.root_module.linkFramework("AudioUnit", .{});
             step.root_module.linkFramework("CoreAudio", .{});

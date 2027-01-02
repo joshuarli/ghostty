@@ -72,6 +72,7 @@ pub fn build(b: *std.Build) !void {
         "run-valgrind",
         "Run the app under valgrind",
     );
+    buildpkg.addMetallibStep(b);
     const test_step = b.step("test", "Run tests");
     const test_lib_vt_step = b.step(
         "test-lib-vt",
@@ -255,6 +256,17 @@ pub fn build(b: *std.Build) !void {
 
         // Normal test running
         addShardedTestRuns(b, &config, test_exe, test_step, test_shards);
+
+        // The Darwin archive tool edits Mach-O itself, so it has a test.
+        const override_test = b.addTest(.{
+            .name = "libsystem-override-test",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("src/build/libsystem_override.zig"),
+                .target = b.graph.host,
+            }),
+            .filters = test_filters,
+        });
+        test_step.dependOn(&b.addRunArtifact(override_test).step);
 
         // Normal tests always test our libghostty modules
         //test_step.dependOn(test_lib_vt_step);
