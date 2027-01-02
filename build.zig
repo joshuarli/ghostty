@@ -72,6 +72,7 @@ pub fn build(b: *std.Build) !void {
         "run-valgrind",
         "Run the app under valgrind",
     );
+    buildpkg.addMetallibStep(b);
     const test_step = b.step("test", "Run tests");
     const test_lib_vt_step = b.step(
         "test-lib-vt",

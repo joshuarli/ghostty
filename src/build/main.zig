@@ -20,7 +20,7 @@ pub const UnicodeTables = @import("UnicodeTables.zig");
 
 // Steps
 pub const LibtoolStep = @import("LibtoolStep.zig");
-pub const MetallibStep = @import("MetallibStep.zig");
+pub const addMetallibStep = @import("metallib.zig").addStep;
 
 // Helpers
 pub const requireZig = @import("zig.zig").requireZig;

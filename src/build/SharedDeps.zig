@@ -5,7 +5,6 @@ const builtin = @import("builtin");
 
 const Config = @import("Config.zig");
 const HelpStrings = @import("HelpStrings.zig");
-const MetallibStep = @import("MetallibStep.zig");
 const UnicodeTables = @import("UnicodeTables.zig");
 const translate_c = @import("translate_c");
 
@@ -13,7 +12,6 @@ config: *const Config,
 
 options: *std.Build.Step.Options,
 help_strings: HelpStrings,
-metallib: ?*MetallibStep,
 unicode_tables: UnicodeTables,
 uucode_tables: std.Build.LazyPath,
 
@@ -88,7 +86,6 @@ pub fn init(b: *std.Build, cfg: *const Config) !SharedDeps {
 
         // Setup by retarget
         .options = undefined,
-        .metallib = undefined,
     };
     try result.initTarget(b, cfg.target);
     if (cfg.emit_unicode_table_gen) result.unicode_tables.install(b);
@@ -130,13 +127,6 @@ fn initTarget(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
 ) !void {
-    // Update our metallib
-    self.metallib = .create(b, .{
-        .name = "Ghostty",
-        .target = target,
-        .sources = &.{b.path("src/renderer/shaders/shaders.metal")},
-    });
-
     // Change our config
     const config = try b.allocator.create(Config);
     config.* = self.config.*;
@@ -287,10 +277,14 @@ pub fn add(
     if (step.rootModuleTarget().os.tag.isDarwin()) {
         try @import("apple_sdk").addPaths(b, step);
 
-        const metallib = self.metallib.?;
-        metallib.output.addStepDependencies(&step.step);
         step.root_module.addAnonymousImport("ghostty_metallib", .{
-            .root_source_file = metallib.output,
+            .root_source_file = b.path("src/renderer/shaders/Ghostty.metallib"),
+        });
+        step.root_module.addAnonymousImport("ghostty_metal_source", .{
+            .root_source_file = b.path("src/renderer/shaders/shaders.metal"),
+        });
+        step.root_module.addAnonymousImport("ghostty_metal_checksum", .{
+            .root_source_file = b.path("src/renderer/shaders/shaders.metal.sha256"),
         });
         // The AppKit bundle and the tests each need to link Metal.
         if (step.kind == .@"test" and self.config.renderer == .metal) {
