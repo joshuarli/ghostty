@@ -194,11 +194,24 @@ pub fn add(
         .linux,
         .macos,
         => {
+            // Zig's Darwin libc has the tty types but does not provide
+            // util.h. Supply just the openpty declaration for this import.
+            const include_paths: []const std.Build.LazyPath = if (bundled_libc != null) paths: {
+                const files = b.addWriteFiles();
+                _ = files.add("util.h",
+                    \\#include <termios.h>
+                    \\#include <sys/ioctl.h>
+                    \\int openpty(int *, int *, char *, struct termios *, struct winsize *);
+                    \\
+                );
+                break :paths &.{files.getDirectory()};
+            } else &.{};
             try translate_c.addImportToModule(b, "pty-c", step.root_module, .{
                 .source = .{ .file = b.path("src/pty.c") },
                 .target = target,
                 .optimize = optimize,
                 .libc_file = if (bundled_libc) |path| .{ .direct = path } else .detect_darwin,
+                .include_paths = include_paths,
             });
         },
         else => {},
