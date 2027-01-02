@@ -12,7 +12,7 @@ pub const Class = ?*objc_class;
 pub const SEL = ?*objc_selector;
 pub const objc_property_t = ?*objc_property;
 pub const Ivar = ?*objc_ivar;
-pub const BOOL = if (builtin.os.tag == .macos) i8 else bool;
+pub const BOOL = if (builtin.os.tag == .macos and builtin.cpu.arch == .x86_64) i8 else bool;
 pub const IMP = ?*const fn () callconv(.c) void;
 
 pub const objc_super = extern struct {
