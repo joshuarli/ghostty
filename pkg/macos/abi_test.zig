@@ -10,15 +10,13 @@ test "declarations match the system headers" {
     @setEvalBranchQuota(1_000_000);
     comptime {
         for (std.meta.declarations(declared)) |name| {
+            const Ours = DeclType(declared, name);
             // Opaque tags are private to each side; the pointer types to them are compared.
-            if (@TypeOf(@field(declared, name)) == type and @typeInfo(@field(declared, name)) == .@"opaque") continue;
+            if (Ours == type and @typeInfo(@field(declared, name)) == .@"opaque") continue;
             if (!@hasDecl(system, name)) @compileError(name ++ ": not in the system headers");
-            const Ours = @TypeOf(@field(declared, name));
-            const Theirs = @TypeOf(@field(system, name));
+            const Theirs = DeclType(system, name);
             if (Ours == type) {
                 expectSame(name, @field(declared, name), @field(system, name));
-            } else if (@typeInfo(Ours) == .@"fn") {
-                expectSame(name, Ours, Theirs);
             } else {
                 expectSame(name, Ours, Theirs);
                 if (std.mem.startsWith(u8, name, "k") and @typeInfo(Ours) == .int and
@@ -29,6 +27,11 @@ test "declarations match the system headers" {
             }
         }
     }
+}
+
+/// The type of a declaration, which may be a variable of an opaque type.
+fn DeclType(comptime Container: type, comptime name: []const u8) type {
+    return @typeInfo(@TypeOf(&@field(Container, name))).pointer.child;
 }
 
 fn expectSame(comptime path: []const u8, comptime Ours: type, comptime Theirs: type) void {
@@ -49,22 +52,21 @@ fn expectSame(comptime path: []const u8, comptime Ours: type, comptime Theirs: t
             if (@sizeOf(Ours) != @sizeOf(Theirs) or @alignOf(Ours) != @alignOf(Theirs)) {
                 @compileError(path ++ ": different layout");
             }
-            const fields = std.meta.fields(Ours);
-            if (fields.len != std.meta.fields(Theirs).len) @compileError(path ++ ": different fields");
-            for (fields) |field| {
-                const inner = path ++ "." ++ field.name;
-                if (@offsetOf(Ours, field.name) != @offsetOf(Theirs, field.name)) {
+            const fields = ours.@"struct".field_names;
+            if (fields.len != theirs.@"struct".field_names.len) @compileError(path ++ ": different fields");
+            for (fields) |name| {
+                const inner = path ++ "." ++ name;
+                if (@offsetOf(Ours, name) != @offsetOf(Theirs, name)) {
                     @compileError(inner ++ ": different offset");
                 }
-                expectSame(inner, field.type, @FieldType(Theirs, field.name));
+                expectSame(inner, @FieldType(Ours, name), @FieldType(Theirs, name));
             }
         },
         .@"fn" => {
             expectSame(path ++ " result", ours.@"fn".return_type.?, theirs.@"fn".return_type.?);
-            if (ours.@"fn".params.len != theirs.@"fn".params.len) @compileError(path ++ ": different parameters");
-            for (ours.@"fn".params, theirs.@"fn".params) |a, b| {
-                expectSame(path ++ " parameter", a.type.?, b.type.?);
-            }
+            const params = ours.@"fn".param_types;
+            if (params.len != theirs.@"fn".param_types.len) @compileError(path ++ ": different parameters");
+            for (params, theirs.@"fn".param_types) |a, b| expectSame(path ++ " parameter", a.?, b.?);
         },
         else => @compileError(path ++ ": " ++ @typeName(Ours) ++ " is " ++ @typeName(Theirs)),
     }
