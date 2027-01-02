@@ -154,9 +154,10 @@ pub fn add(
     var static_libs: LazyPathList = .empty;
     errdefer static_libs.deinit(b.allocator);
 
-    // Zig evaluates lazy dependencies even for unsupported Darwin cross-builds.
+    // Only the host engine supports Darwin cross-builds without an SDK.
     if (!builtin.target.os.tag.isDarwin() and
-        self.config.target.result.os.tag.isDarwin())
+        self.config.target.result.os.tag.isDarwin() and
+        self.config.app_runtime != .host)
     {
         return static_libs;
     }
@@ -173,11 +174,19 @@ pub fn add(
     // Every exe needs the uucode module
     step.root_module.addImport("uucode", self.uucode_mod);
 
+    // The host engine uses Zig's bundled macOS libc, including for
+    // translate-c. This avoids probing for developer tools at configuration.
+    const bundled_libc: ?std.Build.LazyPath = if (self.config.app_runtime == .host and
+        target.result.os.tag == .macos) switch (try @import("apple_sdk").bundledPathsForTarget(b, target.result)) {
+        inline else => |paths| paths.libc,
+    } else null;
+
     // C imports for locale constants and functions
     try translate_c.addImportToModule(b, "locale-c", step.root_module, .{
         .source = .{ .file = b.path("src/os/locale.c") },
         .target = target,
         .optimize = optimize,
+        .libc_file = if (bundled_libc) |path| .{ .direct = path } else .detect_darwin,
     });
 
     // C imports needed to manage/create PTYs
@@ -189,6 +198,7 @@ pub fn add(
                 .source = .{ .file = b.path("src/pty.c") },
                 .target = target,
                 .optimize = optimize,
+                .libc_file = if (bundled_libc) |path| .{ .direct = path } else .detect_darwin,
             });
         },
         else => {},
@@ -207,6 +217,7 @@ pub fn add(
         } } },
         .target = target,
         .optimize = optimize,
+        .libc_file = if (bundled_libc) |path| .{ .direct = path } else .detect_darwin,
     });
 
     const shader_compilers = step.kind == .@"test" or self.config.shaderCompilers();
@@ -272,10 +283,12 @@ pub fn add(
 
     if (shader_compilers) step.root_module.link_libcpp = true;
 
-    // We always require the system SDK so that our system headers are available.
-    // This makes things like `os/log.h` available for cross-compiling.
     if (step.rootModuleTarget().os.tag.isDarwin()) {
-        try @import("apple_sdk").addPaths(b, step);
+        if (bundled_libc != null) {
+            try @import("apple_sdk").addBundledPaths(b, step);
+        } else {
+            try @import("apple_sdk").addPaths(b, step);
+        }
 
         step.root_module.addAnonymousImport("ghostty_metallib", .{
             .root_source_file = b.path("src/renderer/shaders/Ghostty.metallib"),
