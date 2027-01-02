@@ -10,6 +10,10 @@ const translate_c = @import("translate_c");
 
 config: *const Config,
 
+/// Preserve the original host-engine SDK mode when tests replace app_runtime
+/// with .none to exercise file-based configuration.
+use_bundled_macos_libc: bool,
+
 options: *std.Build.Step.Options,
 help_strings: HelpStrings,
 unicode_tables: UnicodeTables,
@@ -79,6 +83,7 @@ pub fn init(b: *std.Build, cfg: *const Config) !SharedDeps {
 
     var result: SharedDeps = .{
         .config = cfg,
+        .use_bundled_macos_libc = cfg.app_runtime == .host and cfg.target.result.os.tag == .macos,
         .help_strings = try .init(b, cfg),
         .unicode_tables = try .init(b, uucode_tables),
         .uucode_tables = uucode_tables,
@@ -157,7 +162,7 @@ pub fn add(
     // Only the host engine supports Darwin cross-builds without an SDK.
     if (!builtin.target.os.tag.isDarwin() and
         self.config.target.result.os.tag.isDarwin() and
-        self.config.app_runtime != .host)
+        !self.use_bundled_macos_libc)
     {
         return static_libs;
     }
@@ -176,7 +181,7 @@ pub fn add(
 
     // The host engine uses Zig's bundled macOS libc, including for
     // translate-c. This avoids probing for developer tools at configuration.
-    const bundled_libc: ?std.Build.LazyPath = if (self.config.app_runtime == .host and
+    const bundled_libc: ?std.Build.LazyPath = if (self.use_bundled_macos_libc and
         target.result.os.tag == .macos) switch (try @import("apple_sdk").bundledPathsForTarget(b, target.result)) {
         inline else => |paths| paths.libc,
     } else null;
